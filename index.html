@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#2f6b2a">
+<title>บันทึกงานรถตัดอ้อย</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>html{-webkit-text-size-adjust:100%}body{margin:0}:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}[hidden]{display:none!important}img{max-width:100%}</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="brand"><i aria-hidden="true"></i>บันทึกงานรถตัดอ้อย</div>
+  <nav aria-label="หน้า">
+    <a href="#capture" id="nav-capture">ถ่ายรูป</a>
+    <a href="#office" id="nav-office">หลังบ้าน</a>
+  </nav>
+</div></header>
+
+<main>
+<!-- ============ CAPTURE ============ -->
+<section id="v-capture"><div class="wrap">
+  <div class="setup" id="setup-warn" hidden>ยังไม่ได้ตั้งค่าที่เก็บข้อมูล ให้ใส่ลิงก์ Google Apps Script ในไฟล์ <code>config.js</code> ก่อน (ดูคู่มือใน README)</div>
+
+  <div>
+    <h1>ถ่ายรูปบันทึกงาน</h1>
+    <p class="sub">รูปจะถูกประทับวัน เวลา พิกัด GPS และชื่อผู้ถ่ายลงบนภาพอัตโนมัติ</p>
+  </div>
+
+  <div class="queue" id="queue" hidden><span id="queue-txt"></span><button class="btn" id="queue-send" type="button">ส่งตอนนี้</button></div>
+
+  <div class="field">
+    <label for="worker">ชื่อผู้ถ่าย</label>
+    <select id="worker"><option value="">กำลังโหลดรายชื่อ…</option></select>
+    <input type="text" id="worker-other" placeholder="พิมพ์ชื่อ" hidden>
+  </div>
+
+  <div class="field">
+    <label for="task">งานที่ทำ</label>
+    <input type="text" id="task" placeholder="เช่น ตัดอ้อยแปลงหนองบัว รถตัด-01">
+  </div>
+
+  <div class="gps" id="gps"><span class="dot" id="gps-dot"></span><span id="gps-txt">กำลังหาตำแหน่ง GPS…</span></div>
+
+  <input type="file" id="photo" accept="image/*" capture="environment" hidden>
+  <button class="btn big" id="shoot" type="button">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="4"/></svg>
+    ถ่ายรูป
+  </button>
+
+  <div class="preview" id="preview" hidden>
+    <canvas id="cv"></canvas>
+    <div class="row">
+      <button class="btn ghost" id="retake" type="button">ถ่ายใหม่</button>
+      <button class="btn" id="save" type="button">บันทึก</button>
+    </div>
+  </div>
+  <p class="note" id="cap-note" hidden></p>
+</div></section>
+
+<!-- ============ BACK OFFICE ============ -->
+<section id="v-office" hidden><div class="wrap">
+  <div>
+    <h1>หลังบ้าน</h1>
+    <p class="sub">ดูว่าแต่ละคนทำงานอะไร ที่ไหน วันไหน เวลาเท่าไร</p>
+  </div>
+
+  <form class="login" id="login" hidden>
+    <label for="admin-key">รหัสหลังบ้าน</label>
+    <input type="text" id="admin-key" autocomplete="off" placeholder="ดูรหัสได้ในชีต “ตั้งค่า”">
+    <button class="btn" type="submit">เข้าดูข้อมูล</button>
+  </form>
+
+  <div id="office-body" hidden style="display:flex;flex-direction:column;gap:18px">
+    <div class="filters">
+      <div class="field"><label for="f-date">วันที่</label><input type="date" id="f-date"></div>
+      <button class="btn ghost" id="f-clear" type="button">ทุกวัน</button>
+      <button class="btn ghost" id="f-reload" type="button">โหลดใหม่</button>
+    </div>
+
+    <div>
+      <h2 style="margin-bottom:10px">รายคน</h2>
+      <div class="people" id="people"></div>
+    </div>
+
+    <div>
+      <h2 id="list-title" style="margin-bottom:10px">งานทั้งหมด</h2>
+      <div id="list" style="display:flex;flex-direction:column;gap:18px"></div>
+    </div>
+    <p class="sub">แก้ไขรายชื่อคนทำงาน หรือลบบันทึก ทำได้ใน Google Sheets ของคุณโดยตรง</p>
+  </div>
+</div></section>
+</main>
+
+<div class="viewer" id="viewer" hidden><img id="viewer-img" alt="รูปงาน"><button class="btn ghost" id="viewer-x" type="button">ปิด</button></div>
+<div class="toast" id="toast" hidden></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
