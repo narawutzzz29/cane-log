@@ -59,7 +59,7 @@ $("task").oninput = () => { if (shot) stamp(); };
 async function loadWorkers() {
   try { const c = ls("cane.teams"); if (c) { teams = JSON.parse(c); indexTeams(); renderWorkerSelect(); } } catch (e) {}
   if (!API) return;
-  try { const j = await apiGet({ action: "workers" }); teams = j.teams || []; ls("cane.teams", JSON.stringify(teams)); indexTeams(); renderWorkerSelect(); if (!$("v-office").hidden) { fillTeamSelect(); fillPersonSelect(); renderOffice(); } }
+  try { const j = await apiGet({ action: "workers" }); teams = j.teams || []; ls("cane.teams", JSON.stringify(teams)); indexTeams(); renderWorkerSelect(); if (!$("v-office").hidden && loadedAt) renderOffice(); }
   catch (e) { if (!teams.length) { renderWorkerSelect(); toast("โหลดรายชื่อไม่ได้ ตรวจสอบอินเทอร์เน็ต"); } }
 }
 function indexTeams() { teamOf = {}; teams.forEach(t => t.names.forEach(n => teamOf[n] = t.team || "")); }
@@ -206,141 +206,169 @@ $("save").onclick = async () => {
 /* ---------- dashboard ---------- */
 const CFG_KEY = (window.CANE_CONFIG && window.CANE_CONFIG.VIEW_KEY) || "";
 function viewKey() { return CFG_KEY || ls("cane.key") || ""; }
-let loadedAt = 0;
+let loadedAt = 0, range = "day", selTeam = "", selPerson = "", map = null, markerLayer = null, markers = {};
 function todayKey() { return dayKey(Date.now()); }
 function shiftDay(k, n) { const d = new Date(k + "T12:00:00+07:00"); d.setUTCDate(d.getUTCDate() + n); return dayKey(d.getTime()); }
+const keyMs = k => new Date(k + "T12:00:00+07:00").getTime();
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
 function openOffice() {
   if (!$("f-date").value) $("f-date").value = todayKey();
-  fillTeamSelect(); fillPersonSelect();
-  if (!API) { $("board").textContent = ""; return; }
+  initMap();
+  if (!API) return;
   if (!records.length || Date.now() - loadedAt > 60000) loadRecords(); else renderOffice();
 }
 async function loadRecords() {
-  const board = $("board"); board.textContent = "";
-  const e0 = document.createElement("div"); e0.className = "empty"; e0.textContent = "กำลังโหลด…"; board.appendChild(e0);
+  const board = $("board"); board.textContent = ""; board.appendChild(el("div", "empty", "กำลังโหลด…"));
   try {
     const j = await apiGet({ action: "records", key: viewKey() });
     records = (j.records || []).filter(r => typeof r.takenAt === "number"); loadedAt = Date.now();
     $("login").hidden = true; renderOffice();
   } catch (e) {
-    if (e.code === "bad_key") { ls("cane.key", null); $("login").hidden = false; e0.textContent = "ใส่รหัสดูข้อมูลด้านบนหนึ่งครั้ง แล้วเครื่องนี้จะจำไว้"; }
-    else e0.textContent = "โหลดข้อมูลไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วกด “โหลดใหม่”";
+    board.textContent = "";
+    if (e.code === "bad_key") { ls("cane.key", null); $("login").hidden = false; }
+    else board.appendChild(el("div", "empty", "โหลดข้อมูลไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วกด “โหลดใหม่”"));
   }
 }
 $("login-go").onclick = () => { const k = $("admin-key").value.trim(); if (!k) return; ls("cane.key", k); loadRecords(); };
 
-function fillTeamSelect() {
-  const s = $("f-team"), cur = s.value; s.textContent = "";
-  const o = document.createElement("option"); o.value = ""; o.textContent = "ทุกทีม"; s.appendChild(o);
-  teams.forEach(t => { if (!t.team) return; const x = document.createElement("option"); x.value = t.team; x.textContent = t.team + (t.province ? " · " + t.province : ""); s.appendChild(x); });
-  s.value = [...s.options].some(x => x.value === cur) ? cur : "";
-}
-function fillPersonSelect() {
-  const s = $("f-person"), cur = s.value, team = $("f-team").value; s.textContent = "";
-  const o = document.createElement("option"); o.value = ""; o.textContent = "ทุกคน"; s.appendChild(o);
-  teams.filter(t => !team || t.team === team).forEach(t => t.names.forEach(n => { const x = document.createElement("option"); x.value = n; x.textContent = n; s.appendChild(x); }));
-  s.value = [...s.options].some(x => x.value === cur) ? cur : "";
-}
 function inRange(r) {
-  const rg = $("f-range").value, k = dayKey(r.takenAt);
-  if (rg === "day") return k === $("f-date").value;
-  if (rg === "all") return true;
-  return k > shiftDay(todayKey(), -Number(rg)) && k <= todayKey();
+  const k = dayKey(r.takenAt);
+  if (range === "day") return k === $("f-date").value;
+  return k > shiftDay(todayKey(), -Number(range)) && k <= todayKey();
 }
-function rangeLabel() {
-  const rg = $("f-range").value;
-  if (rg === "day") { const k = $("f-date").value; return (k === todayKey() ? "วันนี้ · " : "") + fmtDateLong(new Date(k + "T12:00:00+07:00").getTime()); }
-  return rg === "all" ? "ทั้งหมด" : rg + " วันล่าสุด";
-}
-function tile(n, label) { const d = document.createElement("div"); d.className = "tile"; const b = document.createElement("b"); b.textContent = n; const s = document.createElement("span"); s.textContent = label; d.append(b, s); return d; }
+function recTeam(r) { return r.team || teamOf[r.worker] || ""; }
 
+/* map */
+function initMap() {
+  if (map || !window.L) { if (!window.L) $("map").textContent = "โหลดแผนที่ไม่ได้"; return; }
+  map = L.map("map", { zoomControl: true, attributionControl: true }).setView([15.2, 101.5], 6);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+  markerLayer = L.layerGroup().addTo(map);
+}
+function renderMap(rs) {
+  if (!map) return;
+  setTimeout(() => map.invalidateSize(), 0);
+  markerLayer.clearLayers(); markers = {};
+  const pts = [];
+  rs.forEach(r => {
+    if (typeof r.lat !== "number" || typeof r.lng !== "number" || isNaN(r.lat)) return;
+    const m = L.circleMarker([r.lat, r.lng], { radius: 8, weight: 2, color: "#ffffff", fillColor: "#2f6b2a", fillOpacity: .95 });
+    const box = el("div", "pop");
+    const src = driveImg(r.photoId, 400); if (src) { const im = el("img"); im.src = src; im.referrerPolicy = "no-referrer"; im.alt = ""; box.appendChild(im); }
+    box.append(el("b", "", r.worker || "ไม่ระบุชื่อ"), el("span", "", (recTeam(r) ? "ทีม " + recTeam(r) + " · " : "") + fmtTime(r.takenAt).slice(0, 5) + " น."));
+    if (r.task) box.appendChild(el("span", "", r.task));
+    if (r.place) box.appendChild(el("span", "", r.place));
+    m.bindPopup(box); m.addTo(markerLayer); markers[r.id] = m; pts.push([r.lat, r.lng]);
+  });
+  $("map-hint").textContent = pts.length ? pts.length + " จุด" : "ยังไม่มีตำแหน่งในช่วงนี้";
+  if (pts.length === 1) map.setView(pts[0], 14); else if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 14 });
+}
+function focusOnMap(r) {
+  const m = markers[r.id]; if (!m || !map) return;
+  $("map").scrollIntoView({ behavior: "smooth", block: "center" });
+  map.setView(m.getLatLng(), 15); m.openPopup();
+}
+
+/* render */
 function renderOffice() {
-  const team = $("f-team").value, person = $("f-person").value, multiDay = $("f-range").value !== "day";
-  $("f-date-box").hidden = multiDay;
-  $("dash-sub").textContent = rangeLabel();
-  const rs = records.filter(r => inRange(r) && (!team || (r.team || teamOf[r.worker] || "") === team) && (!person || r.worker === person));
+  // header
+  const isDay = range === "day", dk = $("f-date").value || todayKey();
+  $("f-date-box").hidden = !isDay;
+  document.querySelectorAll(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.range === range));
+  $("dash-title").textContent = isDay ? (dk === todayKey() ? "วันนี้" : dk === shiftDay(todayKey(), -1) ? "เมื่อวาน" : "งานประจำวัน") : range + " วันล่าสุด";
+  $("dash-sub").textContent = isDay ? fmtDateLong(keyMs(dk)) : fmtDate(keyMs(shiftDay(todayKey(), -Number(range) + 1))) + " – " + fmtDate(Date.now());
 
-  // which teams / people to show
-  let shownTeams = teams.filter(t => !team || t.team === team).map(t => ({ team: t.team, province: t.province, names: t.names.filter(n => !person || n === person) })).filter(t => t.names.length);
-  const known = new Set(); teams.forEach(t => t.names.forEach(n => known.add(n)));
-  const extra = [...new Set(rs.filter(r => !known.has(r.worker)).map(r => r.worker || "ไม่ระบุชื่อ"))];
-  if (extra.length && !team) shownTeams.push({ team: "", province: "", names: extra });
+  const all = records.filter(inRange);
+  const byWorker = {}; all.forEach(r => { (byWorker[r.worker] = byWorker[r.worker] || []).push(r); });
+  const totalPeople = teams.reduce((a, t) => a + t.names.length, 0);
+  const activePeople = teams.reduce((a, t) => a + t.names.filter(n => byWorker[n]).length, 0);
+  const activeTeams = teams.filter(t => t.names.some(n => byWorker[n])).length;
+  const latest = all.reduce((a, r) => !a || r.takenAt > a.takenAt ? r : a, null);
 
-  const byWorker = {}; rs.forEach(r => { const k = known.has(r.worker) ? r.worker : (r.worker || "ไม่ระบุชื่อ"); (byWorker[k] = byWorker[k] || []).push(r); });
-  const people = shownTeams.reduce((a, t) => a + t.names.length, 0);
-  const active = shownTeams.reduce((a, t) => a + t.names.filter(n => byWorker[n]).length, 0);
-  const activeTeams = shownTeams.filter(t => t.names.some(n => byWorker[n])).length;
-
+  // stats
   const T = $("tiles"); T.textContent = "";
-  T.append(tile(rs.length, "รูปงาน"), tile(active + "/" + people, "คนที่ส่งงาน"), tile(activeTeams + "/" + shownTeams.length, "ทีมที่ส่งงาน"));
+  const stat = (big, small, label, pct) => {
+    const d = el("div", "stat"); const b = el("b", "", big); if (small) b.appendChild(el("small", "", " " + small)); d.append(b, el("span", "", label));
+    if (pct != null) { const bar = el("div", "bar"); const i = el("i"); i.style.width = Math.round(pct * 100) + "%"; bar.appendChild(i); d.appendChild(bar); }
+    return d;
+  };
+  T.append(
+    stat(String(all.length), "รูป", "รูปงานทั้งหมด"),
+    stat(String(activePeople), "/ " + totalPeople, "พนักงานที่ส่งงาน", totalPeople ? activePeople / totalPeople : 0),
+    stat(String(activeTeams), "/ " + teams.length, "ทีมที่ส่งงาน", teams.length ? activeTeams / teams.length : 0),
+    stat(latest ? fmtTime(latest.takenAt).slice(0, 5) : "–", latest ? "น." : "", latest ? "ล่าสุด: " + latest.worker : "ยังไม่มีงาน")
+  );
 
-  const board = $("board"); board.textContent = "";
-  if (!shownTeams.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = "ยังไม่มีรายชื่อพนักงาน เพิ่มได้ในแท็บ “รายชื่อ” ของ Google Sheets"; board.appendChild(e); return; }
+  // team grid
+  const G = $("team-grid"); G.textContent = "";
+  if (!teams.length) G.appendChild(el("div", "empty", "ยังไม่มีรายชื่อ เพิ่มได้ในแท็บ “รายชื่อ” ของชีต"));
+  teams.forEach(t => {
+    const done = t.names.filter(n => byWorker[n]).length;
+    const b = el("button", "tcard" + (done && done === t.names.length ? " full" : "")); b.type = "button"; b.setAttribute("aria-pressed", selTeam === t.team);
+    const top = el("div", "tc-top"); top.append(el("b", "", t.team || "อื่นๆ"), el("span", "tc-n", done + "/" + t.names.length));
+    const dots = el("div", "dots"); t.names.forEach(n => { const i = el("i", byWorker[n] ? "on" : ""); i.title = n; dots.appendChild(i); });
+    b.append(top, el("div", "tc-prov", t.province || ""), dots);
+    b.onclick = () => { selTeam = selTeam === t.team ? "" : t.team; selPerson = ""; renderOffice(); };
+    G.appendChild(b);
+  });
 
-  shownTeams.forEach(t => {
-    const sec = document.createElement("section"); sec.className = "team";
-    const h = document.createElement("h2"); h.textContent = t.team ? "ทีม " + t.team : "ไม่อยู่ในรายชื่อ";
-    const sm = document.createElement("small"); sm.textContent = (t.province ? t.province + " · " : "") + "ส่งงาน " + t.names.filter(n => byWorker[n]).length + "/" + t.names.length + " คน";
-    h.appendChild(sm); sec.appendChild(h);
-    const idle = [];
-    t.names.forEach(n => {
-      const list = (byWorker[n] || []).sort((a, b) => b.takenAt - a.takenAt);
-      if (!list.length) { idle.push(n); return; }
-      sec.appendChild(workerBlock(n, list, multiDay));
+  // people chips for selected team
+  const team = teams.find(t => t.team === selTeam);
+  const P = $("people-row"); P.textContent = ""; P.hidden = !team; $("f-clear").hidden = !team;
+  if (team) {
+    const allChip = el("button", "pchip", "ทั้งทีม"); allChip.type = "button"; allChip.setAttribute("aria-pressed", !selPerson); allChip.onclick = () => { selPerson = ""; renderOffice(); }; P.appendChild(allChip);
+    team.names.forEach(n => {
+      const c = (byWorker[n] || []).length;
+      const b = el("button", "pchip" + (c ? "" : " idle")); b.type = "button"; b.setAttribute("aria-pressed", selPerson === n);
+      b.append(el("span", "", n), el("span", "c", String(c)));
+      b.onclick = () => { selPerson = selPerson === n ? "" : n; renderOffice(); }; P.appendChild(b);
     });
-    if (idle.length) {
-      const d = document.createElement("div"); d.className = "idle";
-      const l = document.createElement("span"); l.textContent = multiDay ? "ไม่มีงานในช่วงนี้:" : "ยังไม่มีงานวันนี้:"; d.appendChild(l);
-      idle.forEach(n => { const p = document.createElement("span"); p.className = "p"; p.textContent = n; d.appendChild(p); });
-      sec.appendChild(d);
-    }
-    board.appendChild(sec);
-  });
-}
-function workerBlock(name, list, multiDay) {
-  const w = document.createElement("div"); w.className = "worker";
-  const h = document.createElement("div"); h.className = "worker-h";
-  const b = document.createElement("b"); b.textContent = name;
-  const c = document.createElement("span"); c.className = "cnt"; c.textContent = list.length + " รูป";
-  const l = document.createElement("span"); l.className = "last"; l.textContent = "ล่าสุด " + (multiDay ? fmtDate(list[0].takenAt) + " " : "") + fmtTime(list[0].takenAt).slice(0, 5) + " น.";
-  h.append(b, c, l); w.appendChild(h);
-  let grid = null, lastDay = "";
-  list.forEach(r => {
+  }
+
+  // feed
+  const rs = all.filter(r => (!selTeam || recTeam(r) === selTeam) && (!selPerson || r.worker === selPerson)).sort((a, b) => b.takenAt - a.takenAt);
+  $("feed-title").textContent = (selPerson ? "งานของ " + selPerson : team ? "งานของทีม " + team.team : "งานทั้งหมด") + " · " + rs.length + " รูป";
+  renderMap(rs);
+  const F = $("board"); F.textContent = "";
+  if (!rs.length) {
+    F.appendChild(el("div", "empty", records.length || !isDay ? "ไม่มีงานในช่วงที่เลือก ลองเปลี่ยนวันหรือเลือกทีมอื่น" : "ยังไม่มีงานวันนี้ เมื่อพนักงานถ่ายรูปบันทึก งานจะขึ้นที่นี่"));
+    F.firstChild.style.gridColumn = "1/-1"; return;
+  }
+  let lastDay = "";
+  rs.forEach(r => {
     const k = dayKey(r.takenAt);
-    if (!grid || (multiDay && k !== lastDay)) {
-      if (multiDay) { const dl = document.createElement("div"); dl.className = "day-lbl"; dl.textContent = fmtDateLong(r.takenAt); w.appendChild(dl); }
-      grid = document.createElement("div"); grid.className = "shots"; w.appendChild(grid); lastDay = k;
-    }
-    grid.appendChild(shotCard(r));
+    if (!isDay && k !== lastDay) { F.appendChild(el("div", "day-sep", fmtDateLong(r.takenAt))); lastDay = k; }
+    F.appendChild(card(r));
   });
-  return w;
 }
 const driveImg = (id, w) => /^[\w-]{10,}$/.test(id || "") ? "https://drive.google.com/thumbnail?id=" + id + "&sz=w" + w : "";
-function shotCard(r) {
-  const el = document.createElement("div"); el.className = "shot";
-  const im = document.createElement("img"); im.alt = "รูปงานของ " + (r.worker || ""); im.loading = "lazy"; im.referrerPolicy = "no-referrer";
-  const s = driveImg(r.photoId, 600); if (s) im.src = s;
-  im.onerror = () => im.removeAttribute("src");
+function card(r) {
+  const c = el("article", "card");
+  const ph = el("div", "ph"); const im = el("img"); im.alt = "รูปงานของ " + (r.worker || ""); im.loading = "lazy"; im.referrerPolicy = "no-referrer";
+  const s = driveImg(r.photoId, 800); if (s) im.src = s; else im.hidden = true; im.onerror = () => { im.hidden = true; };
   im.onclick = () => { const big = driveImg(r.photoId, 1600); if (big) { $("viewer-img").src = big; $("viewer").hidden = false; } };
-  const cap = document.createElement("div"); cap.className = "cap";
-  const t = document.createElement("div"); t.className = "t"; t.textContent = fmtTime(r.takenAt) + " น.";
-  cap.appendChild(t);
-  if (r.task) { const k = document.createElement("div"); k.className = "task"; k.textContent = r.task; cap.appendChild(k); }
-  if (r.place) { const pl = document.createElement("div"); pl.className = "task"; pl.textContent = "สถานที่: " + r.place; cap.appendChild(pl); }
-  const g = document.createElement("div"); g.className = "ll";
-  if (typeof r.lat === "number" && typeof r.lng === "number" && !isNaN(r.lat)) {
-    const a = document.createElement("a"); a.href = "https://www.google.com/maps?q=" + r.lat + "," + r.lng; a.target = "_blank"; a.rel = "noopener"; a.textContent = "ดูบนแผนที่"; a.style.display = "inline-block"; a.style.fontFamily = "var(--f-body)";
-    g.append(fmtLL(r.lat, r.lng) + (typeof r.acc === "number" && !isNaN(r.acc) ? " ±" + r.acc + "ม. " : " "), a);
-  } else g.textContent = "ไม่มีพิกัด GPS";
-  cap.appendChild(g);
-  el.append(im, cap); return el;
+  ph.append(im, el("span", "tm", fmtTime(r.takenAt).slice(0, 5) + " น."));
+  if (recTeam(r)) ph.appendChild(el("span", "tmb", recTeam(r)));
+  const cb = el("div", "cb");
+  cb.appendChild(el("div", "who", r.worker || "ไม่ระบุชื่อ"));
+  if (r.task) cb.appendChild(el("div", "task", r.task));
+  const hasLL = typeof r.lat === "number" && typeof r.lng === "number" && !isNaN(r.lat);
+  cb.appendChild(el("div", "place", r.place || (hasLL ? fmtLL(r.lat, r.lng) : "ไม่มีพิกัด GPS")));
+  if (hasLL) {
+    const acts = el("div", "acts");
+    const b = el("button", "", "ดูในแผนที่ด้านบน"); b.type = "button"; b.onclick = () => focusOnMap(r);
+    const a = el("a", "", "เปิด Google Maps"); a.href = "https://www.google.com/maps?q=" + r.lat + "," + r.lng; a.target = "_blank"; a.rel = "noopener";
+    acts.append(b, a); cb.appendChild(acts);
+  }
+  c.append(ph, cb); return c;
 }
-$("f-range").onchange = renderOffice; $("f-date").onchange = renderOffice;
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { range = b.dataset.range; renderOffice(); });
+$("f-date").onchange = renderOffice;
 $("d-prev").onclick = () => { $("f-date").value = shiftDay($("f-date").value || todayKey(), -1); renderOffice(); };
 $("d-next").onclick = () => { $("f-date").value = shiftDay($("f-date").value || todayKey(), 1); renderOffice(); };
-$("f-team").onchange = () => { fillPersonSelect(); renderOffice(); };
-$("f-person").onchange = renderOffice;
+$("d-today").onclick = () => { $("f-date").value = todayKey(); renderOffice(); };
+$("f-clear").onclick = () => { selTeam = ""; selPerson = ""; renderOffice(); };
 $("f-reload").onclick = loadRecords;
 $("viewer-x").onclick = $("viewer").onclick = e => { if (e.target.id !== "viewer-img") $("viewer").hidden = true; };
 

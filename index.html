@@ -7,6 +7,7 @@
 <title>บันทึกงานรถตัดอ้อย</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kanit:wght@500;600&family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css">
 <style>html{-webkit-text-size-adjust:100%}body{margin:0}:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}[hidden]{display:none!important}img{max-width:100%}</style>
 </head>
@@ -61,37 +62,66 @@
 </div></section>
 
 <!-- ============ DASHBOARD ============ -->
-<section id="v-office" hidden><div class="wrap wide">
-  <div class="dash-head">
-    <div>
-      <h1>แดชบอร์ด</h1>
-      <p class="sub" id="dash-sub">ใครทำงานอะไร ที่ไหน เมื่อไร พร้อมรูปและพิกัด</p>
+<section id="v-office" hidden>
+  <div class="hero"><div class="wrap wide">
+    <div class="hero-top">
+      <div>
+        <p class="eyebrow">แดชบอร์ดงานรถตัดอ้อย</p>
+        <h1 id="dash-title">วันนี้</h1>
+        <p class="hero-date" id="dash-sub"></p>
+      </div>
+      <div class="hero-ctrl">
+        <div class="seg" role="group" aria-label="ช่วงเวลา">
+          <button type="button" data-range="day" aria-pressed="true">วันเดียว</button>
+          <button type="button" data-range="7" aria-pressed="false">7 วัน</button>
+          <button type="button" data-range="30" aria-pressed="false">30 วัน</button>
+        </div>
+        <div class="datebar" id="f-date-box">
+          <button type="button" id="d-prev" aria-label="วันก่อนหน้า">‹</button>
+          <input type="date" id="f-date" aria-label="เลือกวันที่">
+          <button type="button" id="d-next" aria-label="วันถัดไป">›</button>
+          <button type="button" id="d-today">วันนี้</button>
+        </div>
+        <button type="button" class="reload" id="f-reload" aria-label="โหลดข้อมูลใหม่">↻ โหลดใหม่</button>
+      </div>
     </div>
-    <button class="btn ghost" id="f-reload" type="button">โหลดใหม่</button>
-  </div>
+    <div class="stats" id="tiles"></div>
+  </div></div>
 
-  <div class="filters">
-    <div class="field"><label for="f-range">ช่วงเวลา</label>
-      <select id="f-range"><option value="day">วันเดียว</option><option value="7">7 วันล่าสุด</option><option value="30">30 วันล่าสุด</option><option value="all">ทั้งหมด</option></select></div>
-    <div class="field" id="f-date-box"><label for="f-date">วันที่</label>
-      <div class="datebar"><button class="btn ghost" id="d-prev" type="button" aria-label="วันก่อนหน้า">‹</button><input type="date" id="f-date"><button class="btn ghost" id="d-next" type="button" aria-label="วันถัดไป">›</button></div></div>
-    <div class="field"><label for="f-team">ทีม</label><select id="f-team"><option value="">ทุกทีม</option></select></div>
-    <div class="field"><label for="f-person">พนักงาน</label><select id="f-person"><option value="">ทุกคน</option></select></div>
-  </div>
+  <div class="wrap wide dash-body">
+    <div class="login" id="login" hidden>
+      <label for="admin-key">ต้องใช้รหัสดูข้อมูล</label>
+      <input type="text" id="admin-key" autocomplete="off" placeholder="ดูรหัสได้ในชีต “ตั้งค่า”">
+      <button class="btn" id="login-go" type="button">เข้าดูข้อมูล</button>
+    </div>
 
-  <div class="tiles" id="tiles"></div>
-  <div class="login" id="login" hidden>
-    <label for="admin-key">ต้องใช้รหัสดูข้อมูล</label>
-    <input type="text" id="admin-key" autocomplete="off" placeholder="ดูรหัสได้ในชีต “ตั้งค่า”">
-    <button class="btn" id="login-go" type="button">เข้าดูข้อมูล</button>
+    <div class="dash-grid">
+      <div class="panel map-panel">
+        <div class="panel-h"><h2>แผนที่งาน</h2><span class="hint" id="map-hint"></span></div>
+        <div id="map" role="region" aria-label="แผนที่ตำแหน่งที่ถ่ายรูป"></div>
+      </div>
+      <div class="panel teams-panel">
+        <div class="panel-h"><h2>ทีม</h2><span class="hint">กดเพื่อดูเฉพาะทีม</span></div>
+        <div class="team-grid" id="team-grid"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-h">
+        <h2 id="feed-title">งานทั้งหมด</h2>
+        <button type="button" class="clear" id="f-clear" hidden>ดูทุกทีม ✕</button>
+      </div>
+      <div class="people-row" id="people-row" hidden></div>
+      <div class="feed" id="board"></div>
+    </div>
   </div>
-  <div id="board" class="board"></div>
-</div></section>
+</section>
 </main>
 
 <div class="viewer" id="viewer" hidden><img id="viewer-img" alt="รูปงาน"><button class="btn ghost" id="viewer-x" type="button">ปิด</button></div>
 <div class="toast" id="toast" hidden></div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="config.js"></script>
 <script src="app.js"></script>
 </body>
