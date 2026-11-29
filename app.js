@@ -71,10 +71,41 @@ function startGps() {
   navigator.geolocation.watchPosition(p => {
     fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy), at: Date.now() };
     setGps(fix.acc <= 50 ? "ok" : "warn", "GPS พร้อม ±" + fix.acc + " ม. · " + fmtLL(fix.lat, fix.lng));
-    if (shot && (!shot.loc || (fix.acc < (shot.loc.acc || 1e9) && Date.now() - shot.takenAt < 60000))) { shot.loc = fix; $("cap-note").hidden = true; stamp(); }
+    lookupPlace(fix).then(n => { if (n && fix && placeKey(fix) === placeKey({ lat: p.coords.latitude, lng: p.coords.longitude })) setGps(fix.acc <= 50 ? "ok" : "warn", n + " · ±" + fix.acc + " ม."); });
+    if (shot && (!shot.loc || (fix.acc < (shot.loc.acc || 1e9) && Date.now() - shot.takenAt < 60000))) { shot.loc = fix; $("cap-note").hidden = true; stamp(); attachPlace(); }
   }, e => {
     setGps("bad", e.code === 1 ? "ไม่ได้อนุญาตให้ใช้ตำแหน่ง กรุณาเปิด Location และอนุญาตให้เว็บนี้ใช้ตำแหน่ง แล้วรีเฟรชหน้า" : "ยังหาตำแหน่งไม่ได้ ลองออกไปที่โล่ง");
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
+}
+
+/* ---------- place name (reverse geocoding, OpenStreetMap) ---------- */
+const placeCache = {};
+let lastPlaceReq = 0;
+function placeKey(l) { return l.lat.toFixed(3) + "," + l.lng.toFixed(3); }
+function formatPlace(j) {
+  const a = j && j.address || {};
+  const parts = [a.village || a.hamlet || a.isolated_dwelling, a.suburb || a.town || a.quarter || a.city_district, a.county || a.city || a.municipality, a.province || a.state]
+    .filter(Boolean).map(x => String(x).trim().replace(/^ตำบล/, "ต.").replace(/^อำเภอ/, "อ.").replace(/^จังหวัด/, "จ."));
+  const uniq = parts.filter((x, i) => parts.indexOf(x) === i);
+  if (uniq.length) return uniq.join(" ");
+  return j && j.display_name ? String(j.display_name).split(",").slice(0, 3).join(" ").trim() : "";
+}
+function lookupPlace(l) {
+  if (!l) return Promise.resolve("");
+  const k = placeKey(l);
+  if (placeCache[k]) return placeCache[k];
+  const wait = Math.max(0, 1100 - (Date.now() - lastPlaceReq)); lastPlaceReq = Date.now() + wait;
+  const p = new Promise(r => setTimeout(r, wait))
+    .then(() => fetch("https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&addressdetails=1&accept-language=th&lat=" + l.lat + "&lon=" + l.lng))
+    .then(r => r.ok ? r.json() : null).then(formatPlace).catch(() => "")
+    .then(name => { if (!name) delete placeCache[k]; return name; });
+  placeCache[k] = p; return p;
+}
+async function attachPlace() {
+  if (!shot || !shot.loc) return;
+  const loc = shot.loc; shot.placeFor = placeKey(loc);
+  const name = await lookupPlace(loc);
+  if (shot && shot.loc && placeKey(shot.loc) === placeKey(loc)) { shot.place = name; stamp(); }
 }
 
 /* ---------- photo + stamp ---------- */
@@ -91,7 +122,8 @@ $("photo").onchange = async () => {
   }
   if (!bmp) { toast("เปิดรูปนี้ไม่ได้ ลองถ่ายใหม่อีกครั้ง"); return; }
   const fresh = fix && Date.now() - fix.at < 120000 ? fix : null;
-  shot = { bmp, takenAt: Date.now(), loc: fresh };
+  shot = { bmp, takenAt: Date.now(), loc: fresh, place: "" };
+  attachPlace();
   const n = $("cap-note");
   if (!shot.loc) { n.textContent = "ยังไม่ได้พิกัด GPS รอสักครู่ พิกัดจะเติมลงรูปเองเมื่อจับสัญญาณได้"; n.hidden = false; } else n.hidden = true;
   await stamp();
@@ -107,7 +139,8 @@ async function stamp() {
   const w = workerName(), team = teamOf[w];
   const lines = [
     { t: fmtDateLong(shot.takenAt) + "  " + fmtTime(shot.takenAt) + " น.", f: `600 ${Math.round(fs * 1.25)}px Kanit, sans-serif` },
-    { t: shot.loc ? ("GPS " + fmtLL(shot.loc.lat, shot.loc.lng) + "  ±" + shot.loc.acc + " ม.") : "GPS กำลังหาตำแหน่ง…", f: `500 ${fs}px 'IBM Plex Mono', monospace` },
+    ...(shot.place ? [{ t: shot.place, f: `600 ${fs}px 'IBM Plex Sans Thai', sans-serif` }] : []),
+    { t: shot.loc ? ("GPS " + fmtLL(shot.loc.lat, shot.loc.lng) + "  ±" + shot.loc.acc + " ม.") : "GPS กำลังหาตำแหน่ง…", f: `500 ${Math.round(fs * (shot.place ? .8 : 1))}px 'IBM Plex Mono', monospace` },
     { t: "ผู้ถ่าย: " + (w || "-") + (team ? "  (ทีม " + team + ")" : ""), f: `500 ${fs}px 'IBM Plex Sans Thai', sans-serif` },
   ];
   const task = $("task").value.trim();
@@ -151,10 +184,14 @@ $("save").onclick = async () => {
   if (!API) { toast("ยังไม่ได้ตั้งค่าที่เก็บข้อมูล (config.js)"); return; }
   const w = workerName(); if (!w) { toast("กรุณาเลือกชื่อผู้ถ่ายก่อน"); return; }
   const btn = $("save"); btn.disabled = true; btn.textContent = "กำลังบันทึก…";
+  if (shot.loc && !shot.place && navigator.onLine) {
+    const name = await Promise.race([lookupPlace(shot.loc), new Promise(r => setTimeout(() => r(""), 4000))]);
+    if (name && shot) { shot.place = name; await stamp(); }
+  }
   const rec = {
     action: "save", id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)),
     worker: w, team: teamOf[w] || "", task: $("task").value.trim(), takenAt: shot.takenAt,
-    lat: shot.loc ? shot.loc.lat : null, lng: shot.loc ? shot.loc.lng : null, acc: shot.loc ? shot.loc.acc : null,
+    place: shot.place || "", lat: shot.loc ? shot.loc.lat : null, lng: shot.loc ? shot.loc.lng : null, acc: shot.loc ? shot.loc.acc : null,
     image: $("cv").toDataURL("image/jpeg", .82)
   };
   const done = () => { shot = null; $("preview").hidden = true; $("task").value = ""; $("cap-note").hidden = true; scrollTo({ top: 0, behavior: "smooth" }); };
@@ -290,6 +327,7 @@ function shotCard(r) {
   const t = document.createElement("div"); t.className = "t"; t.textContent = fmtTime(r.takenAt) + " น.";
   cap.appendChild(t);
   if (r.task) { const k = document.createElement("div"); k.className = "task"; k.textContent = r.task; cap.appendChild(k); }
+  if (r.place) { const pl = document.createElement("div"); pl.className = "task"; pl.textContent = "สถานที่: " + r.place; cap.appendChild(pl); }
   const g = document.createElement("div"); g.className = "ll";
   if (typeof r.lat === "number" && typeof r.lng === "number" && !isNaN(r.lat)) {
     const a = document.createElement("a"); a.href = "https://www.google.com/maps?q=" + r.lat + "," + r.lng; a.target = "_blank"; a.rel = "noopener"; a.textContent = "ดูบนแผนที่"; a.style.display = "inline-block"; a.style.fontFamily = "var(--f-body)";

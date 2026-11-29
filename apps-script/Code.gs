@@ -13,7 +13,7 @@ const FOLDER_NAME = "รูปงานรถตัดอ้อย";
 const TZ = "Asia/Bangkok";
 // true = หน้าแดชบอร์ดต้องใส่รหัส, false = ใครมีลิงก์แอปก็ดูได้
 const REQUIRE_VIEW_KEY = false;
-const RECORD_HEADERS = ["รหัส", "วันที่", "เวลา", "ชื่อ", "ทีม", "งานที่ทำ", "ละติจูด", "ลองจิจูด", "ความแม่นยำ (ม.)", "แผนที่", "รูป", "photoId", "takenAtMs", "บันทึกเมื่อ"];
+const RECORD_HEADERS = ["รหัส", "วันที่", "เวลา", "ชื่อ", "ทีม", "งานที่ทำ", "ละติจูด", "ลองจิจูด", "ความแม่นยำ (ม.)", "แผนที่", "รูป", "photoId", "takenAtMs", "บันทึกเมื่อ", "สถานที่"];
 
 /** รันครั้งแรกครั้งเดียว: สร้างชีต โฟลเดอร์รูป และรหัสหลังบ้าน */
 function setup() {
@@ -127,7 +127,7 @@ function getRecords_() {
     return {
       id: String(r[0]), worker: String(r[3]), team: String(r[4]), task: String(r[5]),
       lat: r[6] === "" ? null : Number(r[6]), lng: r[7] === "" ? null : Number(r[7]), acc: r[8] === "" ? null : Number(r[8]),
-      photoId: String(r[11]), takenAt: Number(r[12])
+      photoId: String(r[11]), takenAt: Number(r[12]), place: String(r[14] || "")
     };
   }).filter(function (x) { return x.takenAt > 0; });
 }
@@ -168,7 +168,8 @@ function saveRecord_(b) {
       file.getUrl(),
       file.getId(),
       takenAt,
-      Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm:ss")
+      Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd HH:mm:ss"),
+      txt_(b.place, 200)
     ]);
     return { ok: true, id: id, photoId: file.getId() };
   } finally {
