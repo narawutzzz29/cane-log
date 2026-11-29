@@ -11,6 +11,8 @@ const SHEET_WORKERS = "รายชื่อ";
 const SHEET_SETTINGS = "ตั้งค่า";
 const FOLDER_NAME = "รูปงานรถตัดอ้อย";
 const TZ = "Asia/Bangkok";
+// true = หน้าแดชบอร์ดต้องใส่รหัส, false = ใครมีลิงก์แอปก็ดูได้
+const REQUIRE_VIEW_KEY = false;
 const RECORD_HEADERS = ["รหัส", "วันที่", "เวลา", "ชื่อ", "ทีม", "งานที่ทำ", "ละติจูด", "ลองจิจูด", "ความแม่นยำ (ม.)", "แผนที่", "รูป", "photoId", "takenAtMs", "บันทึกเมื่อ"];
 
 /** รันครั้งแรกครั้งเดียว: สร้างชีต โฟลเดอร์รูป และรหัสหลังบ้าน */
@@ -69,7 +71,7 @@ function doGet(e) {
     const action = (e.parameter.action || "").toString();
     if (action === "workers") return json_({ ok: true, teams: getTeams_() });
     if (action === "records") {
-      if (!checkKey_(e.parameter.key)) return json_({ ok: false, error: "bad_key" });
+      if (REQUIRE_VIEW_KEY && !checkKey_(e.parameter.key)) return json_({ ok: false, error: "bad_key" });
       return json_({ ok: true, records: getRecords_() });
     }
     return json_({ ok: true, app: "cane-log" });

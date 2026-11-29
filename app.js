@@ -3,7 +3,7 @@ const API = (window.CANE_CONFIG && window.CANE_CONFIG.API_URL || "").trim();
 const TZ = "Asia/Bangkok";
 const $ = id => document.getElementById(id);
 
-let teams = [], fix = null, shot = null, records = [], selPerson = null, teamOf = {};
+let teams = [], fix = null, shot = null, records = [], teamOf = {};
 
 /* ---------- helpers ---------- */
 function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
@@ -59,7 +59,7 @@ $("task").oninput = () => { if (shot) stamp(); };
 async function loadWorkers() {
   try { const c = ls("cane.teams"); if (c) { teams = JSON.parse(c); indexTeams(); renderWorkerSelect(); } } catch (e) {}
   if (!API) return;
-  try { const j = await apiGet({ action: "workers" }); teams = j.teams || []; ls("cane.teams", JSON.stringify(teams)); indexTeams(); renderWorkerSelect(); }
+  try { const j = await apiGet({ action: "workers" }); teams = j.teams || []; ls("cane.teams", JSON.stringify(teams)); indexTeams(); renderWorkerSelect(); if (!$("v-office").hidden) { fillTeamSelect(); fillPersonSelect(); renderOffice(); } }
   catch (e) { if (!teams.length) { renderWorkerSelect(); toast("โหลดรายชื่อไม่ได้ ตรวจสอบอินเทอร์เน็ต"); } }
 }
 function indexTeams() { teamOf = {}; teams.forEach(t => t.names.forEach(n => teamOf[n] = t.team || "")); }
@@ -166,71 +166,143 @@ $("save").onclick = async () => {
   } finally { btn.disabled = false; btn.textContent = "บันทึก"; }
 };
 
-/* ---------- back office ---------- */
-function adminKey() { return ls("cane.key") || ""; }
-async function openOffice() {
-  if (!API) { $("login").hidden = true; $("office-body").hidden = true; return; }
-  if (!adminKey()) { $("login").hidden = false; $("office-body").hidden = true; return; }
-  $("login").hidden = true; $("office-body").hidden = false;
-  await loadRecords();
+/* ---------- dashboard ---------- */
+const CFG_KEY = (window.CANE_CONFIG && window.CANE_CONFIG.VIEW_KEY) || "";
+function viewKey() { return CFG_KEY || ls("cane.key") || ""; }
+let loadedAt = 0;
+function todayKey() { return dayKey(Date.now()); }
+function shiftDay(k, n) { const d = new Date(k + "T12:00:00+07:00"); d.setUTCDate(d.getUTCDate() + n); return dayKey(d.getTime()); }
+
+function openOffice() {
+  if (!$("f-date").value) $("f-date").value = todayKey();
+  fillTeamSelect(); fillPersonSelect();
+  if (!API) { $("board").textContent = ""; return; }
+  if (!records.length || Date.now() - loadedAt > 60000) loadRecords(); else renderOffice();
 }
-$("login").onsubmit = e => { e.preventDefault(); const k = $("admin-key").value.trim(); if (!k) return; ls("cane.key", k); openOffice(); };
 async function loadRecords() {
-  $("list").textContent = ""; const e0 = document.createElement("div"); e0.className = "empty"; e0.textContent = "กำลังโหลด…"; $("list").appendChild(e0);
-  try { const j = await apiGet({ action: "records", key: adminKey() }); records = (j.records || []).filter(r => typeof r.takenAt === "number"); renderOffice(); }
-  catch (e) {
-    if (e.code === "bad_key") { ls("cane.key", null); toast("รหัสหลังบ้านไม่ถูกต้อง"); openOffice(); }
-    else { e0.textContent = "โหลดข้อมูลไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วกด “โหลดใหม่”"; }
+  const board = $("board"); board.textContent = "";
+  const e0 = document.createElement("div"); e0.className = "empty"; e0.textContent = "กำลังโหลด…"; board.appendChild(e0);
+  try {
+    const j = await apiGet({ action: "records", key: viewKey() });
+    records = (j.records || []).filter(r => typeof r.takenAt === "number"); loadedAt = Date.now();
+    $("login").hidden = true; renderOffice();
+  } catch (e) {
+    if (e.code === "bad_key") { ls("cane.key", null); $("login").hidden = false; e0.textContent = "ใส่รหัสดูข้อมูลด้านบนหนึ่งครั้ง แล้วเครื่องนี้จะจำไว้"; }
+    else e0.textContent = "โหลดข้อมูลไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วกด “โหลดใหม่”";
   }
 }
-function filtered() { const d = $("f-date").value; return records.filter(r => !d || dayKey(r.takenAt) === d); }
+$("login-go").onclick = () => { const k = $("admin-key").value.trim(); if (!k) return; ls("cane.key", k); loadRecords(); };
+
+function fillTeamSelect() {
+  const s = $("f-team"), cur = s.value; s.textContent = "";
+  const o = document.createElement("option"); o.value = ""; o.textContent = "ทุกทีม"; s.appendChild(o);
+  teams.forEach(t => { if (!t.team) return; const x = document.createElement("option"); x.value = t.team; x.textContent = t.team + (t.province ? " · " + t.province : ""); s.appendChild(x); });
+  s.value = [...s.options].some(x => x.value === cur) ? cur : "";
+}
+function fillPersonSelect() {
+  const s = $("f-person"), cur = s.value, team = $("f-team").value; s.textContent = "";
+  const o = document.createElement("option"); o.value = ""; o.textContent = "ทุกคน"; s.appendChild(o);
+  teams.filter(t => !team || t.team === team).forEach(t => t.names.forEach(n => { const x = document.createElement("option"); x.value = n; x.textContent = n; s.appendChild(x); }));
+  s.value = [...s.options].some(x => x.value === cur) ? cur : "";
+}
+function inRange(r) {
+  const rg = $("f-range").value, k = dayKey(r.takenAt);
+  if (rg === "day") return k === $("f-date").value;
+  if (rg === "all") return true;
+  return k > shiftDay(todayKey(), -Number(rg)) && k <= todayKey();
+}
+function rangeLabel() {
+  const rg = $("f-range").value;
+  if (rg === "day") { const k = $("f-date").value; return (k === todayKey() ? "วันนี้ · " : "") + fmtDateLong(new Date(k + "T12:00:00+07:00").getTime()); }
+  return rg === "all" ? "ทั้งหมด" : rg + " วันล่าสุด";
+}
+function tile(n, label) { const d = document.createElement("div"); d.className = "tile"; const b = document.createElement("b"); b.textContent = n; const s = document.createElement("span"); s.textContent = label; d.append(b, s); return d; }
+
 function renderOffice() {
-  const rs = filtered(), by = {};
-  teams.forEach(t => t.names.forEach(n => by[n] = { n: 0, last: 0 }));
-  rs.forEach(r => { const k = r.worker || "ไม่ระบุชื่อ"; by[k] = by[k] || { n: 0, last: 0 }; by[k].n++; by[k].last = Math.max(by[k].last, r.takenAt); });
-  const P = $("people"); P.textContent = "";
-  const keys = Object.keys(by).sort((a, b) => by[b].n - by[a].n || (teamOf[a] || "~").localeCompare(teamOf[b] || "~") || a.localeCompare(b, "th"));
-  if (!keys.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = "ยังไม่มีรายชื่อคนทำงาน"; P.appendChild(e); }
-  keys.forEach(k => {
-    const b = document.createElement("button"); b.type = "button"; b.className = "person"; b.setAttribute("aria-pressed", selPerson === k);
-    const nm = document.createElement("b"); nm.textContent = k;
-    const c = document.createElement("div"); c.className = "n"; c.textContent = by[k].n + " งาน";
-    const l = document.createElement("span"); const tc = teamOf[k];
-    l.textContent = (tc ? "ทีม " + tc + " · " : "") + (by[k].last ? "ล่าสุด " + fmtDate(by[k].last) + " " + fmtTime(by[k].last).slice(0, 5) : "ยังไม่มีบันทึก");
-    b.append(nm, c, l); b.onclick = () => { selPerson = selPerson === k ? null : k; renderOffice(); }; P.appendChild(b);
+  const team = $("f-team").value, person = $("f-person").value, multiDay = $("f-range").value !== "day";
+  $("f-date-box").hidden = multiDay;
+  $("dash-sub").textContent = rangeLabel();
+  const rs = records.filter(r => inRange(r) && (!team || (r.team || teamOf[r.worker] || "") === team) && (!person || r.worker === person));
+
+  // which teams / people to show
+  let shownTeams = teams.filter(t => !team || t.team === team).map(t => ({ team: t.team, province: t.province, names: t.names.filter(n => !person || n === person) })).filter(t => t.names.length);
+  const known = new Set(); teams.forEach(t => t.names.forEach(n => known.add(n)));
+  const extra = [...new Set(rs.filter(r => !known.has(r.worker)).map(r => r.worker || "ไม่ระบุชื่อ"))];
+  if (extra.length && !team) shownTeams.push({ team: "", province: "", names: extra });
+
+  const byWorker = {}; rs.forEach(r => { const k = known.has(r.worker) ? r.worker : (r.worker || "ไม่ระบุชื่อ"); (byWorker[k] = byWorker[k] || []).push(r); });
+  const people = shownTeams.reduce((a, t) => a + t.names.length, 0);
+  const active = shownTeams.reduce((a, t) => a + t.names.filter(n => byWorker[n]).length, 0);
+  const activeTeams = shownTeams.filter(t => t.names.some(n => byWorker[n])).length;
+
+  const T = $("tiles"); T.textContent = "";
+  T.append(tile(rs.length, "รูปงาน"), tile(active + "/" + people, "คนที่ส่งงาน"), tile(activeTeams + "/" + shownTeams.length, "ทีมที่ส่งงาน"));
+
+  const board = $("board"); board.textContent = "";
+  if (!shownTeams.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = "ยังไม่มีรายชื่อพนักงาน เพิ่มได้ในแท็บ “รายชื่อ” ของ Google Sheets"; board.appendChild(e); return; }
+
+  shownTeams.forEach(t => {
+    const sec = document.createElement("section"); sec.className = "team";
+    const h = document.createElement("h2"); h.textContent = t.team ? "ทีม " + t.team : "ไม่อยู่ในรายชื่อ";
+    const sm = document.createElement("small"); sm.textContent = (t.province ? t.province + " · " : "") + "ส่งงาน " + t.names.filter(n => byWorker[n]).length + "/" + t.names.length + " คน";
+    h.appendChild(sm); sec.appendChild(h);
+    const idle = [];
+    t.names.forEach(n => {
+      const list = (byWorker[n] || []).sort((a, b) => b.takenAt - a.takenAt);
+      if (!list.length) { idle.push(n); return; }
+      sec.appendChild(workerBlock(n, list, multiDay));
+    });
+    if (idle.length) {
+      const d = document.createElement("div"); d.className = "idle";
+      const l = document.createElement("span"); l.textContent = multiDay ? "ไม่มีงานในช่วงนี้:" : "ยังไม่มีงานวันนี้:"; d.appendChild(l);
+      idle.forEach(n => { const p = document.createElement("span"); p.className = "p"; p.textContent = n; d.appendChild(p); });
+      sec.appendChild(d);
+    }
+    board.appendChild(sec);
   });
-  const list = $("list"); list.textContent = "";
-  const mine = rs.filter(r => !selPerson || (r.worker || "ไม่ระบุชื่อ") === selPerson);
-  $("list-title").textContent = (selPerson ? "งานของ " + selPerson : "งานทั้งหมด") + " (" + mine.length + ")";
-  if (!mine.length) { const e = document.createElement("div"); e.className = "empty"; e.textContent = records.length ? "ไม่มีบันทึกตามที่เลือก" : "ยังไม่มีบันทึกงาน เริ่มได้ที่หน้า “ถ่ายรูป”"; list.appendChild(e); return; }
-  const groups = {}; mine.forEach(r => { (groups[dayKey(r.takenAt)] = groups[dayKey(r.takenAt)] || []).push(r); });
-  Object.keys(groups).sort().reverse().forEach(d => {
-    const g = document.createElement("div"); g.className = "day"; const h = document.createElement("h3"); h.textContent = fmtDateLong(groups[d][0].takenAt); g.appendChild(h);
-    groups[d].sort((a, b) => b.takenAt - a.takenAt).forEach(r => g.appendChild(recCard(r))); list.appendChild(g);
+}
+function workerBlock(name, list, multiDay) {
+  const w = document.createElement("div"); w.className = "worker";
+  const h = document.createElement("div"); h.className = "worker-h";
+  const b = document.createElement("b"); b.textContent = name;
+  const c = document.createElement("span"); c.className = "cnt"; c.textContent = list.length + " รูป";
+  const l = document.createElement("span"); l.className = "last"; l.textContent = "ล่าสุด " + (multiDay ? fmtDate(list[0].takenAt) + " " : "") + fmtTime(list[0].takenAt).slice(0, 5) + " น.";
+  h.append(b, c, l); w.appendChild(h);
+  let grid = null, lastDay = "";
+  list.forEach(r => {
+    const k = dayKey(r.takenAt);
+    if (!grid || (multiDay && k !== lastDay)) {
+      if (multiDay) { const dl = document.createElement("div"); dl.className = "day-lbl"; dl.textContent = fmtDateLong(r.takenAt); w.appendChild(dl); }
+      grid = document.createElement("div"); grid.className = "shots"; w.appendChild(grid); lastDay = k;
+    }
+    grid.appendChild(shotCard(r));
   });
+  return w;
 }
 const driveImg = (id, w) => /^[\w-]{10,}$/.test(id || "") ? "https://drive.google.com/thumbnail?id=" + id + "&sz=w" + w : "";
-function recCard(r) {
-  const el = document.createElement("div"); el.className = "rec";
+function shotCard(r) {
+  const el = document.createElement("div"); el.className = "shot";
   const im = document.createElement("img"); im.alt = "รูปงานของ " + (r.worker || ""); im.loading = "lazy"; im.referrerPolicy = "no-referrer";
-  const s = driveImg(r.photoId, 300); if (s) im.src = s;
+  const s = driveImg(r.photoId, 600); if (s) im.src = s;
   im.onerror = () => im.removeAttribute("src");
   im.onclick = () => { const big = driveImg(r.photoId, 1600); if (big) { $("viewer-img").src = big; $("viewer").hidden = false; } };
-  const b = document.createElement("div"); b.className = "body";
+  const cap = document.createElement("div"); cap.className = "cap";
   const t = document.createElement("div"); t.className = "t"; t.textContent = fmtTime(r.takenAt) + " น.";
-  const w = document.createElement("div"); w.className = "who"; w.textContent = r.worker || "ไม่ระบุชื่อ";
-  const tg = document.createElement("div");
-  [r.team && ("ทีม " + r.team)].filter(Boolean).forEach(x => { const sp = document.createElement("span"); sp.className = "tag"; sp.textContent = x; tg.appendChild(sp); });
-  const m = document.createElement("div"); m.className = "meta"; m.textContent = r.task || "";
-  const g = document.createElement("div"); g.className = "meta";
-  if (typeof r.lat === "number" && typeof r.lng === "number") {
-    const a = document.createElement("a"); a.href = "https://www.google.com/maps?q=" + r.lat + "," + r.lng; a.target = "_blank"; a.rel = "noopener"; a.textContent = "ดูบนแผนที่";
-    const sp = document.createElement("span"); sp.className = "mono"; sp.textContent = " " + fmtLL(r.lat, r.lng) + (typeof r.acc === "number" ? " ±" + r.acc + "ม." : ""); g.append(a, sp);
+  cap.appendChild(t);
+  if (r.task) { const k = document.createElement("div"); k.className = "task"; k.textContent = r.task; cap.appendChild(k); }
+  const g = document.createElement("div"); g.className = "ll";
+  if (typeof r.lat === "number" && typeof r.lng === "number" && !isNaN(r.lat)) {
+    const a = document.createElement("a"); a.href = "https://www.google.com/maps?q=" + r.lat + "," + r.lng; a.target = "_blank"; a.rel = "noopener"; a.textContent = "ดูบนแผนที่"; a.style.display = "inline-block"; a.style.fontFamily = "var(--f-body)";
+    g.append(fmtLL(r.lat, r.lng) + (typeof r.acc === "number" && !isNaN(r.acc) ? " ±" + r.acc + "ม. " : " "), a);
   } else g.textContent = "ไม่มีพิกัด GPS";
-  b.append(t, w); if (tg.childNodes.length) b.appendChild(tg); if (m.textContent) b.appendChild(m); b.appendChild(g);
-  el.append(im, b); return el;
+  cap.appendChild(g);
+  el.append(im, cap); return el;
 }
-$("f-date").onchange = renderOffice; $("f-clear").onclick = () => { $("f-date").value = ""; renderOffice(); };
+$("f-range").onchange = renderOffice; $("f-date").onchange = renderOffice;
+$("d-prev").onclick = () => { $("f-date").value = shiftDay($("f-date").value || todayKey(), -1); renderOffice(); };
+$("d-next").onclick = () => { $("f-date").value = shiftDay($("f-date").value || todayKey(), 1); renderOffice(); };
+$("f-team").onchange = () => { fillPersonSelect(); renderOffice(); };
+$("f-person").onchange = renderOffice;
 $("f-reload").onclick = loadRecords;
 $("viewer-x").onclick = $("viewer").onclick = e => { if (e.target.id !== "viewer-img") $("viewer").hidden = true; };
 

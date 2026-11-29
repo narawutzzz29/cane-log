@@ -11,11 +11,11 @@
 <style>html{-webkit-text-size-adjust:100%}body{margin:0}:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}[hidden]{display:none!important}img{max-width:100%}</style>
 </head>
 <body>
-<header><div class="wrap">
+<header><div class="wrap wide">
   <div class="brand"><i aria-hidden="true"></i>บันทึกงานรถตัดอ้อย</div>
   <nav aria-label="หน้า">
     <a href="#capture" id="nav-capture">ถ่ายรูป</a>
-    <a href="#office" id="nav-office">หลังบ้าน</a>
+    <a href="#office" id="nav-office">แดชบอร์ด</a>
   </nav>
 </div></header>
 
@@ -60,37 +60,32 @@
   <p class="note" id="cap-note" hidden></p>
 </div></section>
 
-<!-- ============ BACK OFFICE ============ -->
-<section id="v-office" hidden><div class="wrap">
-  <div>
-    <h1>หลังบ้าน</h1>
-    <p class="sub">ดูว่าแต่ละคนทำงานอะไร ที่ไหน วันไหน เวลาเท่าไร</p>
+<!-- ============ DASHBOARD ============ -->
+<section id="v-office" hidden><div class="wrap wide">
+  <div class="dash-head">
+    <div>
+      <h1>แดชบอร์ด</h1>
+      <p class="sub" id="dash-sub">ใครทำงานอะไร ที่ไหน เมื่อไร พร้อมรูปและพิกัด</p>
+    </div>
+    <button class="btn ghost" id="f-reload" type="button">โหลดใหม่</button>
   </div>
 
-  <form class="login" id="login" hidden>
-    <label for="admin-key">รหัสหลังบ้าน</label>
+  <div class="filters">
+    <div class="field"><label for="f-range">ช่วงเวลา</label>
+      <select id="f-range"><option value="day">วันเดียว</option><option value="7">7 วันล่าสุด</option><option value="30">30 วันล่าสุด</option><option value="all">ทั้งหมด</option></select></div>
+    <div class="field" id="f-date-box"><label for="f-date">วันที่</label>
+      <div class="datebar"><button class="btn ghost" id="d-prev" type="button" aria-label="วันก่อนหน้า">‹</button><input type="date" id="f-date"><button class="btn ghost" id="d-next" type="button" aria-label="วันถัดไป">›</button></div></div>
+    <div class="field"><label for="f-team">ทีม</label><select id="f-team"><option value="">ทุกทีม</option></select></div>
+    <div class="field"><label for="f-person">พนักงาน</label><select id="f-person"><option value="">ทุกคน</option></select></div>
+  </div>
+
+  <div class="tiles" id="tiles"></div>
+  <div class="login" id="login" hidden>
+    <label for="admin-key">ต้องใช้รหัสดูข้อมูล</label>
     <input type="text" id="admin-key" autocomplete="off" placeholder="ดูรหัสได้ในชีต “ตั้งค่า”">
-    <button class="btn" type="submit">เข้าดูข้อมูล</button>
-  </form>
-
-  <div id="office-body" hidden style="display:flex;flex-direction:column;gap:18px">
-    <div class="filters">
-      <div class="field"><label for="f-date">วันที่</label><input type="date" id="f-date"></div>
-      <button class="btn ghost" id="f-clear" type="button">ทุกวัน</button>
-      <button class="btn ghost" id="f-reload" type="button">โหลดใหม่</button>
-    </div>
-
-    <div>
-      <h2 style="margin-bottom:10px">รายคน</h2>
-      <div class="people" id="people"></div>
-    </div>
-
-    <div>
-      <h2 id="list-title" style="margin-bottom:10px">งานทั้งหมด</h2>
-      <div id="list" style="display:flex;flex-direction:column;gap:18px"></div>
-    </div>
-    <p class="sub">แก้ไขรายชื่อคนทำงาน หรือลบบันทึก ทำได้ใน Google Sheets ของคุณโดยตรง</p>
+    <button class="btn" id="login-go" type="button">เข้าดูข้อมูล</button>
   </div>
+  <div id="board" class="board"></div>
 </div></section>
 </main>
 
