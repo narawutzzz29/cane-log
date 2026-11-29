@@ -40,10 +40,11 @@ function setup() {
   }
 
   if (!props.getProperty("ADMIN_KEY")) {
-    props.setProperty("ADMIN_KEY", Utilities.getUuid().slice(0, 8));
+    props.setProperty("ADMIN_KEY", "k" + Utilities.getUuid().slice(0, 8));
   }
   let st = ss.getSheetByName(SHEET_SETTINGS) || ss.insertSheet(SHEET_SETTINGS);
   st.clear();
+  st.getRange("B1").setNumberFormat("@"); // เก็บรหัสเป็นข้อความ ไม่ให้ชีตแปลงเป็นตัวเลข
   st.getRange(1, 1, 3, 2).setValues([
     ["รหัสหลังบ้าน", props.getProperty("ADMIN_KEY")],
     ["โฟลเดอร์รูป", "https://drive.google.com/drive/folders/" + props.getProperty("FOLDER_ID")],
