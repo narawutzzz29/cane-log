@@ -125,8 +125,8 @@ summary{cursor:pointer;font-weight:600}
 .tcard .tc-n{font-family:var(--f-mono);font-size:.82rem;color:var(--muted)}
 .tcard .tc-prov{font-size:.8rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dots{display:flex;gap:4px}
-.dots i{width:10px;height:10px;border-radius:50%;background:var(--line)}
-.dots i.on{background:var(--ok)}
+.dots i{width:10px;height:10px;border-radius:50%;background:transparent;border:2px solid var(--cane)}
+.dots i.on{background:var(--ok);border-color:var(--ok)}
 .tcard.full{background:color-mix(in srgb,var(--ok) 10%,var(--bg))}
 .clear{font:inherit;font-size:.88rem;background:var(--surface2);color:var(--fg);border:0;border-radius:99px;padding:6px 12px;cursor:pointer}
 .people-row{display:flex;gap:8px;flex-wrap:wrap}
@@ -155,3 +155,18 @@ summary{cursor:pointer;font-weight:600}
 .pop span{font-size:.82rem;color:#5b6653}
 @media (max-width:860px){.dash-grid{grid-template-columns:1fr}.team-grid{max-height:none}#map{height:260px}}
 @media (max-width:560px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hero h1{font-size:1.6rem}.stat b{font-size:1.5rem}.feed{grid-template-columns:1fr}.team-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.hero-ctrl{width:100%}.datebar{flex:1}.datebar input{flex:1}}
+/* team & person views */
+.feed-ctl{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.feed-ctl select{width:auto;max-width:100%;padding:7px 10px;font-size:.95rem}
+.mem{grid-column:1/-1;background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:12px;min-width:0}
+.mem-h{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;flex-wrap:wrap;margin-bottom:10px}
+.mem-h b,.nm{font-family:var(--f-display);font-weight:600;font-size:1.1rem}
+.nm{color:var(--fg);background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
+.mem-sub{font-size:.9rem;color:var(--muted);overflow-wrap:anywhere}
+.strip{display:flex;gap:12px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory}
+.strip .card{flex:0 0 min(270px,78vw);scroll-snap-align:start;background:var(--surface)}
+.none{color:var(--fg);background:color-mix(in srgb,var(--cane) 18%,var(--surface));border-radius:10px;padding:10px 12px;font-size:.92rem;font-weight:500}
+.pk{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.pk div{background:var(--surface2);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
+.pk b{font-family:var(--f-display);font-size:clamp(1.15rem,4.5vw,1.5rem);line-height:1.15;white-space:nowrap}
+.pk span{font-size:.85rem;color:var(--muted)}

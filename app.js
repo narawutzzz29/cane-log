@@ -326,11 +326,21 @@ function renderOffice() {
     });
   }
 
-  // feed
-  const rs = all.filter(r => (!selTeam || recTeam(r) === selTeam) && (!selPerson || r.worker === selPerson)).sort((a, b) => b.takenAt - a.takenAt);
-  $("feed-title").textContent = (selPerson ? "งานของ " + selPerson : team ? "งานของทีม " + team.team : "งานทั้งหมด") + " · " + rs.length + " รูป";
-  renderMap(rs);
+  // person picker
+  const W = $("f-who");
+  if (W.options.length <= 1 && teams.length) teams.forEach(t => { const g = el("optgroup"); g.label = t.team || "อื่นๆ"; t.names.forEach(n => { const o = el("option", "", n); o.value = n; g.appendChild(o); }); W.appendChild(g); });
+  W.value = selPerson || "";
+
   const F = $("board"); F.textContent = "";
+  // person view: day-by-day history with photos
+  if (selPerson) { renderPerson(F, dk); return; }
+  // team view: every member, with that member's photos in time order
+  if (team) { renderTeam(F, team, byWorker, isDay); return; }
+
+  // feed (all teams)
+  const rs = all.sort((a, b) => b.takenAt - a.takenAt);
+  $("feed-title").textContent = "งานทั้งหมด · " + rs.length + " รูป";
+  renderMap(rs);
   if (!rs.length) {
     F.appendChild(el("div", "empty", records.length || !isDay ? "ไม่มีงานในช่วงที่เลือก ลองเปลี่ยนวันหรือเลือกทีมอื่น" : "ยังไม่มีงานวันนี้ เมื่อพนักงานถ่ายรูปบันทึก งานจะขึ้นที่นี่"));
     F.firstChild.style.gridColumn = "1/-1"; return;
@@ -341,6 +351,42 @@ function renderOffice() {
     if (!isDay && k !== lastDay) { F.appendChild(el("div", "day-sep", fmtDateLong(r.takenAt))); lastDay = k; }
     F.appendChild(card(r));
   });
+}
+const hhmm = ms => fmtTime(ms).slice(0, 5);
+function strip(rs) { const s = el("div", "strip"); rs.forEach(r => s.appendChild(card(r))); return s; }
+function memberBlock(head, sub, rs, emptyText) {
+  const m = el("section", "mem"); const h = el("div", "mem-h"); h.appendChild(head);
+  if (sub) h.appendChild(el("span", "mem-sub", sub));
+  m.append(h, rs.length ? strip(rs) : el("div", "none", emptyText)); return m;
+}
+function summary(rs) { if (!rs.length) return ""; const a = rs[0], z = rs[rs.length - 1]; return rs.length + " รูป · " + hhmm(a.takenAt) + (rs.length > 1 ? "–" + hhmm(z.takenAt) : "") + " น." + (z.place ? " · " + z.place : ""); }
+function renderTeam(F, team, byWorker, isDay) {
+  const rsAll = [];
+  const n = team.names.filter(x => byWorker[x]).length;
+  $("feed-title").textContent = "ทีม " + team.team + (team.province ? " · " + team.province : "") + " · ส่งงาน " + n + "/" + team.names.length + " คน";
+  team.names.forEach(name => {
+    const rs = (byWorker[name] || []).slice().sort((a, b) => isDay ? a.takenAt - b.takenAt : b.takenAt - a.takenAt); rsAll.push(...rs);
+    const b = el("button", "nm", name); b.type = "button"; b.onclick = () => { selPerson = name; renderOffice(); $("feed-title").scrollIntoView({ behavior: "smooth", block: "start" }); };
+    F.appendChild(memberBlock(b, isDay ? summary(rs) : rs.length ? rs.length + " รูป" : "", rs, isDay ? "ไม่มีบันทึกวันนี้" : "ไม่มีบันทึกในช่วงนี้"));
+  });
+  renderMap(rsAll);
+}
+function renderPerson(F, dk) {
+  const days = range === "day" ? 7 : Number(range), end = range === "day" ? dk : todayKey(), start = shiftDay(end, -days + 1);
+  const mine = records.filter(r => r.worker === selPerson && dayKey(r.takenAt) >= start && dayKey(r.takenAt) <= end).sort((a, b) => a.takenAt - b.takenAt);
+  const byDay = {}; mine.forEach(r => (byDay[dayKey(r.takenAt)] = byDay[dayKey(r.takenAt)] || []).push(r));
+  const firsts = Object.values(byDay).map(v => v[0].takenAt);
+  const avgMin = firsts.length ? Math.round(firsts.reduce((a, ms) => { const [h, m] = hhmm(ms).split(":").map(Number); return a + h * 60 + m; }, 0) / firsts.length) : 0;
+  $("feed-title").textContent = "งานของ " + selPerson + (teamOf[selPerson] ? " · ทีม " + teamOf[selPerson] : "") + " · " + days + " วันถึง " + fmtDate(keyMs(end));
+  const k = el("div", "pk");
+  [[Object.keys(byDay).length + "/" + days, "วันที่ส่งงาน"], [String(mine.length), "รูปทั้งหมด"], [firsts.length ? String(Math.floor(avgMin / 60)).padStart(2, "0") + ":" + String(avgMin % 60).padStart(2, "0") + " น." : "–", "เริ่มงานเฉลี่ย"]]
+    .forEach(([v, l]) => { const d = el("div"); d.append(el("b", "", v), el("span", "", l)); k.appendChild(d); });
+  F.appendChild(k);
+  for (let d = end; d >= start; d = shiftDay(d, -1)) {
+    const rs = byDay[d] || [];
+    F.appendChild(memberBlock(el("b", "", fmtDateLong(keyMs(d))), summary(rs), rs, "ไม่มีบันทึก"));
+  }
+  renderMap(mine);
 }
 const driveImg = (id, w) => /^[\w-]{10,}$/.test(id || "") ? "https://drive.google.com/thumbnail?id=" + id + "&sz=w" + w : "";
 function card(r) {
@@ -369,6 +415,7 @@ $("d-prev").onclick = () => { $("f-date").value = shiftDay($("f-date").value || 
 $("d-next").onclick = () => { $("f-date").value = shiftDay($("f-date").value || todayKey(), 1); renderOffice(); };
 $("d-today").onclick = () => { $("f-date").value = todayKey(); renderOffice(); };
 $("f-clear").onclick = () => { selTeam = ""; selPerson = ""; renderOffice(); };
+$("f-who").onchange = () => { selPerson = $("f-who").value; if (selPerson) selTeam = teamOf[selPerson] || selTeam; renderOffice(); };
 $("f-reload").onclick = loadRecords;
 $("viewer-x").onclick = $("viewer").onclick = e => { if (e.target.id !== "viewer-img") $("viewer").hidden = true; };
 

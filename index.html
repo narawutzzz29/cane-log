@@ -109,7 +109,10 @@
     <div class="panel">
       <div class="panel-h">
         <h2 id="feed-title">งานทั้งหมด</h2>
-        <button type="button" class="clear" id="f-clear" hidden>ดูทุกทีม ✕</button>
+        <div class="feed-ctl">
+          <select id="f-who" aria-label="ดูรายคน"><option value="">ดูรายคน: เลือกชื่อ</option></select>
+          <button type="button" class="clear" id="f-clear" hidden>ดูทุกทีม ✕</button>
+        </div>
       </div>
       <div class="people-row" id="people-row" hidden></div>
       <div class="feed" id="board"></div>
