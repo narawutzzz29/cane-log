@@ -262,7 +262,7 @@ function drawMarkers(fit) {
   const groups = [];
   rs.forEach(r => {
     const p = map.latLngToLayerPoint([r.lat, r.lng]);
-    const g = groups.find(g => Math.abs(g.p.x - p.x) < 46 && Math.abs(g.p.y - p.y) < 40);
+    const g = groups.find(g => Math.abs(g.p.x - p.x) < 70 && Math.abs(g.p.y - p.y) < 66);
     if (g) g.rs.push(r); else groups.push({ p, rs: [r] });
   });
   const spots = new Set(rs.map(r => r.lat.toFixed(3) + "," + r.lng.toFixed(3))).size;
@@ -295,20 +295,14 @@ function drawMarkers(fit) {
   });
   $("map-hint").textContent = rs.length ? spots + " จุด · " + rs.length + " รูป" + (groups.length < spots ? " · ซูมเข้าเพื่อแยกจุด" : "") : "ยังไม่มีตำแหน่งในช่วงนี้";
 }
-const HARV_SVG = '<svg viewBox="0 0 64 40" width="54" height="34" aria-hidden="true">' +
-  '<polygon points="2,31 15,9 21,9 9,33" fill="#f26a21"/><rect x="13" y="9" width="13" height="7" rx="1" fill="#f26a21"/>' +
-  '<rect x="12" y="16" width="31" height="12" rx="2" fill="#2b2b2b"/><rect x="24" y="16" width="11" height="12" fill="#f26a21"/>' +
-  '<rect x="34" y="5" width="14" height="14" rx="2" fill="#2b2b2b"/><rect x="33" y="3" width="16" height="3" rx="1" fill="#f26a21"/><rect x="36" y="7" width="10" height="9" rx="1" fill="#a9d8ee"/>' +
-  '<path d="M47 9 L58 2" stroke="#2b2b2b" stroke-width="3" stroke-linecap="round"/><polygon points="48,18 55,18 63,35 57,37" fill="#f26a21"/>' +
-  '<rect x="12" y="27" width="40" height="2.5" fill="#2b2b2b"/>' +
-  '<circle cx="21" cy="31" r="8" fill="#1d1d1d"/><circle cx="21" cy="31" r="3.6" fill="#f26a21"/>' +
-  '<circle cx="43" cy="33.5" r="5.5" fill="#1d1d1d"/><circle cx="43" cy="33.5" r="2.4" fill="#f26a21"/></svg>';
+// pin picture rendered from the team's 3D harvester model
+const HARV_IMG = '<img src="img/harvester-pin.png" width="60" height="50" alt="" draggable="false">';
 function harvIcon(label, n) {
   const d = el("div", "hv");
-  d.innerHTML = HARV_SVG;
+  d.innerHTML = HARV_IMG;
   d.appendChild(el("span", "hv-t", label));
   if (n > 1) d.appendChild(el("span", "hv-n", String(n)));
-  return L.divIcon({ html: d, className: "hv-icon", iconSize: [60, 58], iconAnchor: [30, 36], popupAnchor: [0, -30] });
+  return L.divIcon({ html: d, className: "hv-icon", iconSize: [64, 72], iconAnchor: [32, 50], popupAnchor: [0, -44] });
 }
 function focusOnMap(r) {
   const m = markers[r.id]; if (!m || !map) return;
