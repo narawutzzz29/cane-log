@@ -175,9 +175,11 @@ summary{cursor:pointer;font-weight:600}
 .pk span{font-size:.85rem;color:var(--muted)}
 /* harvester map markers */
 .hv-icon{background:none;border:0}
-.hv{position:relative;width:60px;height:58px;display:flex;flex-direction:column;align-items:center;filter:drop-shadow(0 2px 3px rgba(0,0,0,.45))}
-.hv svg{display:block}
-.hv-t{margin-top:1px;max-width:140px;overflow:hidden;text-overflow:ellipsis;background:#1f2a1c;color:#fff;font:600 12px/1 var(--f-body);padding:4px 7px;border-radius:99px;white-space:nowrap;border:1.5px solid #fff}
+.hv{position:relative;width:64px;height:72px;display:flex;flex-direction:column;align-items:center}
+.hv::before{content:"";position:absolute;left:12px;right:12px;top:40px;height:12px;border-radius:50%;background:radial-gradient(rgba(0,0,0,.45),rgba(0,0,0,0) 70%)}
+.hv img{position:relative;display:block;width:60px;height:50px;object-fit:contain;filter:drop-shadow(0 1px 1px rgba(0,0,0,.35));transition:transform .15s}
+.hv-icon:hover .hv img{transform:scale(1.15)}
+.hv-t{position:relative;margin-top:-2px;max-width:140px;overflow:hidden;text-overflow:ellipsis;background:#1f2a1c;color:#fff;font:600 12px/1 var(--f-body);padding:4px 7px;border-radius:99px;white-space:nowrap;border:1.5px solid #fff}
 .hv-n{position:absolute;top:-6px;right:-2px;min-width:20px;height:20px;padding:0 5px;border-radius:99px;background:#f26a21;color:#fff;font:700 12px/20px var(--f-body);text-align:center;border:2px solid #fff}
 .pop-h{font-weight:600;font-size:.92rem;color:#1d2619}
 .pop-list{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow:auto}
