@@ -206,7 +206,7 @@ $("save").onclick = async () => {
 /* ---------- dashboard ---------- */
 const CFG_KEY = (window.CANE_CONFIG && window.CANE_CONFIG.VIEW_KEY) || "";
 function viewKey() { return CFG_KEY || ls("cane.key") || ""; }
-let loadedAt = 0, range = "day", selTeam = "", selPerson = "", map = null, markerLayer = null, markers = {};
+let mapRecs = [], loadedAt = 0, range = "day", selTeam = "", selPerson = "", map = null, markerLayer = null, markers = {};
 function todayKey() { return dayKey(Date.now()); }
 function shiftDay(k, n) { const d = new Date(k + "T12:00:00+07:00"); d.setUTCDate(d.getUTCDate() + n); return dayKey(d.getTime()); }
 const keyMs = k => new Date(k + "T12:00:00+07:00").getTime();
@@ -245,29 +245,75 @@ function initMap() {
   map = L.map("map", { zoomControl: true, attributionControl: true }).setView([15.2, 101.5], 6);
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
   markerLayer = L.layerGroup().addTo(map);
+  map.on("zoomend", () => drawMarkers(false));
 }
 function renderMap(rs) {
   if (!map) return;
   setTimeout(() => map.invalidateSize(), 0);
   markerLayer.clearLayers(); markers = {};
-  const pts = [];
+  mapRecs = rs; drawMarkers(true);
+}
+// markers that would overlap on screen (or sit at the same spot) merge into one
+function drawMarkers(fit) {
+  if (!map) return;
+  markerLayer.clearLayers(); markers = {};
+  const rs = mapRecs.filter(r => typeof r.lat === "number" && typeof r.lng === "number" && !isNaN(r.lat));
+  if (fit && rs.length) { const ll = rs.map(r => [r.lat, r.lng]); if (rs.length === 1) map.setView(ll[0], 14); else map.fitBounds(ll, { padding: [40, 40], maxZoom: 14 }); }
+  const groups = [];
   rs.forEach(r => {
-    if (typeof r.lat !== "number" || typeof r.lng !== "number" || isNaN(r.lat)) return;
-    const m = L.circleMarker([r.lat, r.lng], { radius: 8, weight: 2, color: "#ffffff", fillColor: "#2f6b2a", fillOpacity: .95 });
-    const box = el("div", "pop");
-    const src = driveImg(r.photoId, 400); if (src) { const im = el("img"); im.src = src; im.referrerPolicy = "no-referrer"; im.alt = ""; box.appendChild(im); }
-    box.append(el("b", "", r.worker || "ไม่ระบุชื่อ"), el("span", "", (recTeam(r) ? "ทีม " + recTeam(r) + " · " : "") + fmtTime(r.takenAt).slice(0, 5) + " น."));
-    if (r.task) box.appendChild(el("span", "", r.task));
-    if (r.place) box.appendChild(el("span", "", r.place));
-    m.bindPopup(box); m.addTo(markerLayer); markers[r.id] = m; pts.push([r.lat, r.lng]);
+    const p = map.latLngToLayerPoint([r.lat, r.lng]);
+    const g = groups.find(g => Math.abs(g.p.x - p.x) < 46 && Math.abs(g.p.y - p.y) < 40);
+    if (g) g.rs.push(r); else groups.push({ p, rs: [r] });
   });
-  $("map-hint").textContent = pts.length ? pts.length + " จุด" : "ยังไม่มีตำแหน่งในช่วงนี้";
-  if (pts.length === 1) map.setView(pts[0], 14); else if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 14 });
+  const spots = new Set(rs.map(r => r.lat.toFixed(3) + "," + r.lng.toFixed(3))).size;
+  groups.map(x => x.rs).forEach(g => {
+    g.sort((a, b) => b.takenAt - a.takenAt);
+    const lat = g.reduce((a, r) => a + r.lat, 0) / g.length, lng = g.reduce((a, r) => a + r.lng, 0) / g.length;
+    const tms = [...new Set(g.map(r => recTeam(r) || "ไม่ระบุทีม"))];
+    const label = tms.length === 1 ? tms[0] : tms.length === 2 ? tms.join(" · ") : tms.length + " ทีม";
+    const m = L.marker([lat, lng], { icon: harvIcon(label, g.length), title: tms.join(", "), riseOnHover: true });
+    const here = new Set(g.map(r => r.lat.toFixed(3) + "," + r.lng.toFixed(3))).size;
+    if (here > 1 && map.getZoom() < 16) {
+      // several nearby spots drawn as one: tap to zoom in and split them
+      m.on("click", () => map.fitBounds(g.map(r => [r.lat, r.lng]), { padding: [50, 50], maxZoom: 16 }));
+      m.addTo(markerLayer); g.forEach(r => markers[r.id] = m); return;
+    }
+    const box = el("div", "pop");
+    box.appendChild(el("div", "pop-h", (tms.length > 1 ? "ทีม " + tms.join(", ") : "ทีม " + tms[0]) + " · " + g.length + " รูปที่จุดนี้"));
+    const list = el("div", "pop-list");
+    g.forEach(r => {
+      const row = el("div", "pop-row");
+      const src = driveImg(r.photoId, 300);
+      if (src) { const im = el("img"); im.src = src; im.referrerPolicy = "no-referrer"; im.alt = ""; im.loading = "lazy"; im.onclick = () => { const big = driveImg(r.photoId, 1600); if (big) { $("viewer-img").src = big; $("viewer").hidden = false; } }; row.appendChild(im); }
+      const tx = el("div");
+      tx.append(el("b", "", r.worker || "ไม่ระบุชื่อ"), el("span", "", fmtTime(r.takenAt).slice(0, 5) + " น." + (r.task ? " · " + r.task : "")));
+      if (r.place) tx.appendChild(el("span", "", r.place));
+      row.appendChild(tx); list.appendChild(row);
+    });
+    box.appendChild(list);
+    m.bindPopup(box, { maxWidth: 280, minWidth: 220 }); m.addTo(markerLayer); g.forEach(r => markers[r.id] = m);
+  });
+  $("map-hint").textContent = rs.length ? spots + " จุด · " + rs.length + " รูป" + (groups.length < spots ? " · ซูมเข้าเพื่อแยกจุด" : "") : "ยังไม่มีตำแหน่งในช่วงนี้";
+}
+const HARV_SVG = '<svg viewBox="0 0 64 40" width="54" height="34" aria-hidden="true">' +
+  '<polygon points="2,31 15,9 21,9 9,33" fill="#f26a21"/><rect x="13" y="9" width="13" height="7" rx="1" fill="#f26a21"/>' +
+  '<rect x="12" y="16" width="31" height="12" rx="2" fill="#2b2b2b"/><rect x="24" y="16" width="11" height="12" fill="#f26a21"/>' +
+  '<rect x="34" y="5" width="14" height="14" rx="2" fill="#2b2b2b"/><rect x="33" y="3" width="16" height="3" rx="1" fill="#f26a21"/><rect x="36" y="7" width="10" height="9" rx="1" fill="#a9d8ee"/>' +
+  '<path d="M47 9 L58 2" stroke="#2b2b2b" stroke-width="3" stroke-linecap="round"/><polygon points="48,18 55,18 63,35 57,37" fill="#f26a21"/>' +
+  '<rect x="12" y="27" width="40" height="2.5" fill="#2b2b2b"/>' +
+  '<circle cx="21" cy="31" r="8" fill="#1d1d1d"/><circle cx="21" cy="31" r="3.6" fill="#f26a21"/>' +
+  '<circle cx="43" cy="33.5" r="5.5" fill="#1d1d1d"/><circle cx="43" cy="33.5" r="2.4" fill="#f26a21"/></svg>';
+function harvIcon(label, n) {
+  const d = el("div", "hv");
+  d.innerHTML = HARV_SVG;
+  d.appendChild(el("span", "hv-t", label));
+  if (n > 1) d.appendChild(el("span", "hv-n", String(n)));
+  return L.divIcon({ html: d, className: "hv-icon", iconSize: [60, 58], iconAnchor: [30, 36], popupAnchor: [0, -30] });
 }
 function focusOnMap(r) {
   const m = markers[r.id]; if (!m || !map) return;
   $("map").scrollIntoView({ behavior: "smooth", block: "center" });
-  map.setView(m.getLatLng(), 15); m.openPopup();
+  map.setView(m.getLatLng(), 15, { animate: false }); (markers[r.id] || m).openPopup();
 }
 
 /* render */
