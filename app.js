@@ -407,7 +407,17 @@ function renderTeam(F, team, byWorker, isDay) {
   team.names.forEach(name => {
     const rs = (byWorker[name] || []).slice().sort((a, b) => isDay ? a.takenAt - b.takenAt : b.takenAt - a.takenAt); rsAll.push(...rs);
     const b = el("button", "nm", name); b.type = "button"; b.onclick = () => { selPerson = name; renderOffice(); $("feed-title").scrollIntoView({ behavior: "smooth", block: "start" }); };
-    F.appendChild(memberBlock(b, isDay ? summary(rs) : rs.length ? rs.length + " รูป" : "", rs, isDay ? "ไม่มีบันทึกวันนี้" : "ไม่มีบันทึกในช่วงนี้"));
+    const head = el("span", "nm-wrap"), dlb = el("button", "dl-mini", "⬇ ดาวน์โหลดรูป"); dlb.type = "button";
+    head.append(b, dlb);
+    const blk = memberBlock(head, isDay ? summary(rs) : rs.length ? rs.length + " รูป" : "", rs, isDay ? "ไม่มีบันทึกวันนี้" : "ไม่มีบันทึกในช่วงนี้");
+    dlb.onclick = () => {
+      const open = blk.querySelector(".dl");
+      if (open) { open.remove(); dlb.setAttribute("aria-expanded", "false"); return; }
+      const endKey = range === "day" ? ($("f-date").value || todayKey()) : todayKey();
+      blk.querySelector(".mem-h").after(downloadBar(name, endKey)); dlb.setAttribute("aria-expanded", "true");
+    };
+    dlb.setAttribute("aria-expanded", "false");
+    F.appendChild(blk);
   });
   renderMap(rsAll);
 }
