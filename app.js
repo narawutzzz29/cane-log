@@ -422,11 +422,89 @@ function renderPerson(F, dk) {
   [[Object.keys(byDay).length + "/" + days, "วันที่ส่งงาน"], [String(mine.length), "รูปทั้งหมด"], [firsts.length ? String(Math.floor(avgMin / 60)).padStart(2, "0") + ":" + String(avgMin % 60).padStart(2, "0") + " น." : "–", "เริ่มงานเฉลี่ย"]]
     .forEach(([v, l]) => { const d = el("div"); d.append(el("b", "", v), el("span", "", l)); k.appendChild(d); });
   F.appendChild(k);
+  F.appendChild(downloadBar(selPerson, end));
   for (let d = end; d >= start; d = shiftDay(d, -1)) {
     const rs = byDay[d] || [];
     F.appendChild(memberBlock(el("b", "", fmtDateLong(keyMs(d))), summary(rs), rs, "ไม่มีบันทึก"));
   }
   renderMap(mine);
+}
+/* ---------- photo download (per person) ---------- */
+const safeName = s => String(s || "").replace(/[\\/:*?"<>|\r\n\t]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+function photoFileName(r, used) {
+  const t = hhmm(r.takenAt).replace(":", "."), area = safeName(r.place) || "ไม่ระบุพื้นที่";
+  let base = safeName(r.worker) + "_" + dayKey(r.takenAt) + "_" + t + "น_" + area, name = base + ".jpg", i = 2;
+  while (used.has(name)) name = base + "_" + (i++) + ".jpg";
+  used.add(name); return name;
+}
+function personRecs(name, endKey, days) {
+  const start = shiftDay(endKey, -days + 1);
+  return records.filter(r => r.worker === name && r.photoId && dayKey(r.takenAt) >= start && dayKey(r.takenAt) <= endKey).sort((a, b) => a.takenAt - b.takenAt);
+}
+let jszipP = null;
+function loadJSZip() {
+  if (window.JSZip) return Promise.resolve(window.JSZip);
+  return jszipP = jszipP || new Promise((ok, no) => { const s = document.createElement("script"); s.src = "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"; s.onload = () => ok(window.JSZip); s.onerror = () => { jszipP = null; no(new Error("jszip")); }; document.head.appendChild(s); });
+}
+function saveBlob(blob, name) {
+  const u = URL.createObjectURL(blob), a = el("a"); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+const b64Blob = (b64, mime) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Blob([u], { type: mime || "image/jpeg" }); };
+let dlBusy = false;
+async function downloadPhotos(name, endKey, days, status, btns) {
+  if (dlBusy) return;
+  const rs = personRecs(name, endKey, days);
+  if (!rs.length) { status.textContent = "ไม่มีรูปในช่วงนี้"; return; }
+  dlBusy = true; btns.forEach(b => b.disabled = true);
+  const used = new Set(), files = [];
+  let done = 0, failed = 0, oldScript = false;
+  status.textContent = "กำลังเตรียมรูป 0/" + rs.length + "…";
+  const queue = rs.slice();
+  const worker = async () => {
+    while (queue.length && !oldScript) {
+      const r = queue.shift();
+      try {
+        const j = await apiGet({ action: "photo", id: r.photoId });
+        if (!j.data) { oldScript = true; break; }
+        files.push({ name: photoFileName(r, used), blob: b64Blob(j.data, j.mime), t: r.takenAt });
+      } catch (e) { failed++; }
+      done++; status.textContent = "กำลังเตรียมรูป " + done + "/" + rs.length + "…";
+    }
+  };
+  try {
+    await Promise.all([worker(), worker(), worker(), worker()]);
+    if (oldScript) { status.textContent = "ยังดาวน์โหลดไม่ได้: ต้องอัปเดต Apps Script เป็นเวอร์ชันใหม่ก่อน (Deploy > Manage deployments > New version)"; return; }
+    if (!files.length) { status.textContent = "ดาวน์โหลดไม่สำเร็จ ลองใหม่อีกครั้ง"; return; }
+    files.sort((a, b) => a.t - b.t);
+    const start = shiftDay(endKey, -days + 1);
+    if (files.length === 1) saveBlob(files[0].blob, files[0].name);
+    else {
+      const JSZip = await loadJSZip(), zip = new JSZip();
+      files.forEach(f => zip.file(f.name, f.blob));
+      status.textContent = "กำลังรวมไฟล์ zip…";
+      const out = await zip.generateAsync({ type: "blob" });
+      saveBlob(out, safeName(name) + "_" + (days === 1 ? endKey : start + "_ถึง_" + endKey) + ".zip");
+    }
+    status.textContent = "ดาวน์โหลดแล้ว " + files.length + " รูป" + (failed ? " (โหลดไม่ได้ " + failed + " รูป)" : "");
+  } catch (e) { status.textContent = "ดาวน์โหลดไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่"; }
+  finally { dlBusy = false; btns.forEach(b => b.disabled = false); }
+}
+function downloadBar(name, endKey) {
+  const bar = el("div", "dl");
+  const head = el("div", "dl-h");
+  head.append(el("b", "", "ดาวน์โหลดรูป"), el("span", "", "นับย้อนหลังถึง " + fmtDate(keyMs(endKey)) + " · ชื่อไฟล์: ชื่อ_วันที่_เวลา_พื้นที่"));
+  const row = el("div", "dl-row"), status = el("div", "dl-s"), btns = [];
+  [[1, "1 วัน"], [15, "15 วัน"], [30, "30 วัน"]].forEach(([d, label]) => {
+    const n = personRecs(name, endKey, d).length;
+    const b = el("button", "dl-b"); b.type = "button";
+    b.append(el("span", "", "⬇ " + label), el("small", "", n + " รูป"));
+    if (!n) b.classList.add("empty");
+    b.onclick = () => downloadPhotos(name, endKey, d, status, btns);
+    btns.push(b); row.appendChild(b);
+  });
+  status.setAttribute("aria-live", "polite");
+  bar.append(head, row, status); return bar;
 }
 const driveImg = (id, w) => /^[\w-]{10,}$/.test(id || "") ? "https://drive.google.com/thumbnail?id=" + id + "&sz=w" + w : "";
 function card(r) {
