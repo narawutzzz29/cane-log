@@ -71,6 +71,7 @@ function doGet(e) {
   try {
     const action = (e.parameter.action || "").toString();
     if (action === "workers") return json_({ ok: true, teams: getTeams_() });
+    if (action === "photo") return json_(getPhoto_(e.parameter.id));
     if (action === "records") {
       if (REQUIRE_VIEW_KEY && !checkKey_(e.parameter.key)) return json_({ ok: false, error: "bad_key" });
       return json_({ ok: true, records: getRecords_() });
@@ -115,6 +116,18 @@ function getTeams_() {
     map[team].names.push(name);
   });
   return order.map(function (t) { return map[t]; });
+}
+
+/** ส่งไฟล์รูปให้แอป (สำหรับปุ่มดาวน์โหลด) เฉพาะรูปที่อยู่ในชีต บันทึกงาน เท่านั้น */
+function getPhoto_(id) {
+  id = String(id || "");
+  if (!/^[\w-]{10,}$/.test(id)) return { ok: false, error: "bad_id" };
+  const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(SHEET_RECORDS);
+  if (!sh || sh.getLastRow() < 2) return { ok: false, error: "not_found" };
+  const found = sh.getRange(2, 12, sh.getLastRow() - 1, 1).createTextFinder(id).matchEntireCell(true).findNext();
+  if (!found) return { ok: false, error: "not_found" };
+  const blob = DriveApp.getFileById(id).getBlob();
+  return { ok: true, mime: blob.getContentType(), data: Utilities.base64Encode(blob.getBytes()) };
 }
 
 function getRecords_() {
