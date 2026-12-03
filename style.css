@@ -207,3 +207,7 @@ summary{cursor:pointer;font-weight:600}
 .dl-b:disabled{opacity:.55;cursor:progress}
 .dl-s{font-size:.9rem;color:var(--muted);min-height:1.2em}
 .dl-s:empty{display:none}
+.nm-wrap{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
+.dl-mini{font:inherit;font-size:.85rem;font-weight:600;cursor:pointer;border:1px solid var(--accent);color:var(--accent);background:transparent;border-radius:99px;padding:5px 12px;min-height:34px}
+.dl-mini[aria-expanded="true"]{background:var(--accent);color:var(--accent-fg)}
+.mem .dl{margin-bottom:10px}
