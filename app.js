@@ -27,12 +27,13 @@ async function apiPost(body) {
 
 /* ---------- routing ---------- */
 function route() {
-  const v = location.hash === "#office" ? "office" : "capture";
-  $("v-capture").hidden = v !== "capture"; $("v-office").hidden = v !== "office";
-  $("nav-capture").toggleAttribute("aria-current", v === "capture");
-  $("nav-office").toggleAttribute("aria-current", v === "office");
-  (v === "capture" ? $("nav-capture") : $("nav-office")).setAttribute("aria-current", "page");
+  const v = location.hash === "#office" ? "office" : location.hash === "#ot" ? "ot" : "capture";
+  ["capture", "office", "ot"].forEach(k => {
+    $("v-" + k).hidden = v !== k;
+    if (v === k) $("nav-" + k).setAttribute("aria-current", "page"); else $("nav-" + k).removeAttribute("aria-current");
+  });
   if (v === "office") openOffice();
+  if (v === "ot") openOt();
 }
 addEventListener("hashchange", route);
 
@@ -52,14 +53,14 @@ function renderWorkerSelect() {
   $("worker-other").hidden = s.value !== "__other";
 }
 function workerName() { const s = $("worker"); return s.value === "__other" ? $("worker-other").value.trim() : s.value; }
-$("worker").onchange = () => { $("worker-other").hidden = $("worker").value !== "__other"; const w = workerName(); if (w) ls("cane.worker", w); if (shot) stamp(); };
+$("worker").onchange = () => { $("worker-other").hidden = $("worker").value !== "__other"; const w = workerName(); if (w) ls("cane.worker", w); kind = defaultKind(); renderKinds(); if (shot) stamp(); };
 $("worker-other").oninput = () => { const w = workerName(); if (w) ls("cane.worker", w); if (shot) stamp(); };
 $("task").oninput = () => { if (shot) stamp(); };
 
 async function loadWorkers() {
   try { const c = ls("cane.teams"); if (c) { teams = JSON.parse(c); indexTeams(); renderWorkerSelect(); } } catch (e) {}
   if (!API) return;
-  try { const j = await apiGet({ action: "workers" }); teams = j.teams || []; ls("cane.teams", JSON.stringify(teams)); indexTeams(); renderWorkerSelect(); if (!$("v-office").hidden && loadedAt) renderOffice(); }
+  try { const j = await apiGet({ action: "workers" }); teams = j.teams || []; ls("cane.teams", JSON.stringify(teams)); indexTeams(); renderWorkerSelect(); if (!$("v-office").hidden && loadedAt) renderOffice(); if (!$("v-ot").hidden) { fillOtTeams(); if (loadedAt) renderOt(); } }
   catch (e) { if (!teams.length) { renderWorkerSelect(); toast("โหลดรายชื่อไม่ได้ ตรวจสอบอินเทอร์เน็ต"); } }
 }
 function indexTeams() { teamOf = {}; teams.forEach(t => t.names.forEach(n => teamOf[n] = t.team || "")); }
@@ -108,6 +109,24 @@ async function attachPlace() {
   if (shot && shot.loc && placeKey(shot.loc) === placeKey(loc)) { shot.place = name; stamp(); }
 }
 
+/* ---------- photo kind (clock in / out / OT) ---------- */
+const KINDS = [["in", "เข้างาน"], ["work", "ระหว่างงาน"], ["out", "เลิกงาน"], ["ot", "ทำ OT"]];
+const kindLabel = k => (KINDS.find(x => x[0] === k) || [, ""])[1];
+let kind = "work";
+function defaultKind() {
+  // first photo of the day on this phone for this worker -> clock in
+  const w = workerName(); if (!w) return "work";
+  return ls("cane.lastday." + w) === todayKey() ? "work" : "in";
+}
+function renderKinds() {
+  const box = $("kinds"); box.textContent = "";
+  KINDS.forEach(([k, label]) => {
+    const b = document.createElement("button"); b.type = "button"; b.className = "chip" + (k === "ot" ? " ot" : ""); b.textContent = label;
+    b.setAttribute("aria-pressed", k === kind); b.onclick = () => { kind = k; renderKinds(); if (shot) stamp(); };
+    box.appendChild(b);
+  });
+}
+
 /* ---------- photo + stamp ---------- */
 $("shoot").onclick = () => {
   if (!workerName()) { toast("กรุณาเลือกชื่อผู้ถ่ายก่อน"); $("worker").focus(); return; }
@@ -141,7 +160,7 @@ async function stamp() {
     { t: fmtDateLong(shot.takenAt) + "  " + fmtTime(shot.takenAt) + " น.", f: `600 ${Math.round(fs * 1.25)}px Kanit, sans-serif` },
     ...(shot.place ? [{ t: shot.place, f: `600 ${fs}px 'IBM Plex Sans Thai', sans-serif` }] : []),
     { t: shot.loc ? ("GPS " + fmtLL(shot.loc.lat, shot.loc.lng) + "  ±" + shot.loc.acc + " ม.") : "GPS กำลังหาตำแหน่ง…", f: `500 ${Math.round(fs * (shot.place ? .8 : 1))}px 'IBM Plex Mono', monospace` },
-    { t: "ผู้ถ่าย: " + (w || "-") + (team ? "  (ทีม " + team + ")" : ""), f: `500 ${fs}px 'IBM Plex Sans Thai', sans-serif` },
+    { t: "ผู้ถ่าย: " + (w || "-") + (team ? "  (ทีม " + team + ")" : "") + "   [" + kindLabel(kind) + "]", f: `500 ${fs}px 'IBM Plex Sans Thai', sans-serif` },
   ];
   const task = $("task").value.trim();
   if (task) lines.push({ t: "งาน: " + task, f: `500 ${fs}px 'IBM Plex Sans Thai', sans-serif` });
@@ -190,11 +209,11 @@ $("save").onclick = async () => {
   }
   const rec = {
     action: "save", id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)),
-    worker: w, team: teamOf[w] || "", task: $("task").value.trim(), takenAt: shot.takenAt,
+    worker: w, team: teamOf[w] || "", kind, task: $("task").value.trim(), takenAt: shot.takenAt,
     place: shot.place || "", lat: shot.loc ? shot.loc.lat : null, lng: shot.loc ? shot.loc.lng : null, acc: shot.loc ? shot.loc.acc : null,
     image: $("cv").toDataURL("image/jpeg", .82)
   };
-  const done = () => { shot = null; $("preview").hidden = true; $("task").value = ""; $("cap-note").hidden = true; scrollTo({ top: 0, behavior: "smooth" }); };
+  const done = () => { ls("cane.lastday." + w, dayKey(rec.takenAt)); kind = rec.kind === "in" ? "work" : rec.kind === "out" ? "in" : rec.kind; renderKinds(); shot = null; $("preview").hidden = true; $("task").value = ""; $("cap-note").hidden = true; scrollTo({ top: 0, behavior: "smooth" }); };
   try {
     await apiPost(rec); toast("บันทึกแล้ว"); done();
   } catch (e) {
@@ -526,6 +545,7 @@ function card(r) {
   if (recTeam(r)) ph.appendChild(el("span", "tmb", recTeam(r)));
   const cb = el("div", "cb");
   cb.appendChild(el("div", "who", r.worker || "ไม่ระบุชื่อ"));
+  if (r.kind && r.kind !== "work") cb.appendChild(el("span", "kind-tag" + (r.kind === "ot" ? " ot" : ""), kindLabel(r.kind)));
   if (r.task) cb.appendChild(el("div", "task", r.task));
   const hasLL = typeof r.lat === "number" && typeof r.lng === "number" && !isNaN(r.lat);
   cb.appendChild(el("div", "place", r.place || (hasLL ? fmtLL(r.lat, r.lng) : "ไม่มีพิกัด GPS")));
@@ -547,6 +567,115 @@ $("f-who").onchange = () => { selPerson = $("f-who").value; if (selPerson) selTe
 $("f-reload").onclick = loadRecords;
 $("viewer-x").onclick = $("viewer").onclick = e => { if (e.target.id !== "viewer-img") $("viewer").hidden = true; };
 
+/* ---------- hours & OT ---------- */
+const OT_LIMIT = Number(window.CANE_CONFIG && window.CANE_CONFIG.OT_WEEKLY_HOURS) || 36;
+const DOW = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
+let weekStart = "";
+const dow = k => new Date(k + "T12:00:00+07:00").getUTCDay();
+const sundayOf = k => shiftDay(k, -dow(k));
+const fmtH = h => h ? (Math.round(h * 100) / 100).toFixed(2).replace(/\.?0+$/, "") : "0";
+const hm = ms => fmtTime(ms).slice(0, 5);
+
+// hours worked in one day from that day's photos
+function dayHours(list) {
+  const rs = list.slice().sort((a, b) => a.takenAt - b.takenAt);
+  if (!rs.length) return null;
+  const ins = rs.filter(r => r.kind === "in"), ends = rs.filter(r => r.kind === "out" || r.kind === "ot");
+  const start = ins.length ? ins[0] : rs[0];
+  const endCands = ends.filter(r => r.takenAt >= start.takenAt);
+  const end = endCands.length ? endCands[endCands.length - 1] : rs[rs.length - 1];
+  const hours = Math.max(0, (end.takenAt - start.takenAt) / 3.6e6);
+  return { hours, start: start.takenAt, end: end.takenAt, complete: !!ins.length && !!endCands.length && end !== start, photos: rs.length, ot: rs.some(r => r.kind === "ot") };
+}
+function weekData() {
+  const days = [...Array(7)].map((_, i) => shiftDay(weekStart, i));
+  const set = new Set(days), by = {};
+  records.forEach(r => { const k = dayKey(r.takenAt); if (!set.has(k)) return; ((by[r.worker] = by[r.worker] || {})[k] = by[r.worker][k] || []).push(r); });
+  const rows = [];
+  const add = (team, name) => {
+    const d = days.map(k => by[name] && by[name][k] ? dayHours(by[name][k]) : null);
+    const total = d.reduce((a, x) => a + (x ? x.hours : 0), 0);
+    rows.push({ team, name, d, total, ot: Math.max(0, total - OT_LIMIT), warn: d.some(x => x && !x.complete) });
+  };
+  const known = new Set();
+  teams.forEach(t => t.names.forEach(n => { known.add(n); add(t.team, n); }));
+  Object.keys(by).filter(n => !known.has(n)).forEach(n => add("", n));
+  return { days, rows };
+}
+function openOt() {
+  if (!weekStart) weekStart = sundayOf(todayKey());
+  $("ot-limit-txt").textContent = OT_LIMIT;
+  fillOtTeams();
+  if (!API) return;
+  if (!records.length || Date.now() - loadedAt > 60000) loadOtRecords(); else renderOt();
+}
+async function loadOtRecords() {
+  $("ot-table").textContent = ""; $("ot-sum").textContent = "กำลังโหลด…";
+  try { const j = await apiGet({ action: "records", key: viewKey() }); records = (j.records || []).filter(r => typeof r.takenAt === "number"); loadedAt = Date.now(); renderOt(); }
+  catch (e) { $("ot-sum").textContent = "โหลดข้อมูลไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วกด “โหลดใหม่”"; }
+}
+function fillOtTeams() {
+  const s = $("ot-team"), cur = s.value; s.textContent = "";
+  const o = document.createElement("option"); o.value = ""; o.textContent = "ทุกทีม"; s.appendChild(o);
+  teams.forEach(t => { if (!t.team) return; const x = document.createElement("option"); x.value = t.team; x.textContent = t.team + (t.province ? " · " + t.province : ""); s.appendChild(x); });
+  s.value = [...s.options].some(x => x.value === cur) ? cur : "";
+}
+function renderOt() {
+  const { days, rows: all } = weekData(), team = $("ot-team").value;
+  const rows = all.filter(r => !team || r.team === team);
+  $("w-label").textContent = fmtDate(keyMs(days[0])) + " – " + fmtDate(keyMs(days[6])) + (days.includes(todayKey()) ? " (สัปดาห์นี้)" : "");
+  const worked = rows.filter(r => r.total > 0), otRows = rows.filter(r => r.ot > 0);
+  const S = $("ot-sum"); S.textContent = "";
+  const tile = (v, l, hot) => { const d = el("div", "tile" + (hot ? " hot" : "")); d.append(el("b", "", v), el("span", "", l)); return d; };
+  S.append(tile(String(worked.length) + "/" + rows.length, "คนที่มีชั่วโมงทำงาน"),
+    tile(fmtH(rows.reduce((a, r) => a + r.total, 0)), "ชั่วโมงรวม"),
+    tile(String(otRows.length), "คนที่มี OT", otRows.length > 0),
+    tile(fmtH(rows.reduce((a, r) => a + r.ot, 0)), "ชั่วโมง OT รวม", otRows.length > 0));
+  const T = $("ot-table"); T.textContent = "";
+  const thead = el("thead"), hr = el("tr");
+  hr.appendChild(el("th", "ot-nm", "ชื่อ"));
+  days.forEach((k, i) => { const th = el("th", "", DOW[i] + " " + Number(k.slice(8))); hr.appendChild(th); });
+  hr.append(el("th", "", "รวม (ชม.)"), el("th", "", "OT (ชม.)"));
+  thead.appendChild(hr); T.appendChild(thead);
+  const tb = el("tbody"); let lastTeam = null;
+  rows.forEach(r => {
+    if (!team && r.team !== lastTeam) { const tr = el("tr", "team-row"); const td = el("td", "", r.team ? "ทีม " + r.team : "ไม่อยู่ในรายชื่อ"); td.colSpan = 10; tr.appendChild(td); tb.appendChild(tr); lastTeam = r.team; }
+    const tr = el("tr"); tr.appendChild(el("td", "ot-nm", r.name));
+    r.d.forEach((x, i) => {
+      const td = el("td", "hc");
+      if (!x) td.appendChild(el("span", "ot-none", "–"));
+      else {
+        const b = el("button", x.complete ? "" : "warn", fmtH(x.hours) + (x.complete ? "" : "*") + (x.ot ? " ᴼᵀ" : ""));
+        b.type = "button"; b.title = hm(x.start) + "–" + hm(x.end) + " น. · " + x.photos + " รูป";
+        b.onclick = () => toast(r.name + " · " + fmtDate(keyMs(days[i])) + " · " + hm(x.start) + "–" + hm(x.end) + " น. · " + fmtH(x.hours) + " ชม." + (x.complete ? "" : " (ไม่มีรูปเข้างานหรือเลิกงาน)"));
+        td.appendChild(b);
+      }
+      tr.appendChild(td);
+    });
+    tr.appendChild(el("td", "tot", fmtH(r.total)));
+    tr.appendChild(el("td", "ot" + (r.ot > 0 ? " has" : ""), r.ot > 0 ? fmtH(r.ot) : "–"));
+    tb.appendChild(tr);
+  });
+  T.appendChild(tb);
+}
+function otCsv() {
+  const { days, rows: all } = weekData(), team = $("ot-team").value;
+  const rows = all.filter(r => !team || r.team === team);
+  const q = v => '"' + String(v).replace(/"/g, '""') + '"';
+  const head = ["ทีม", "ชื่อ", ...days.map((k, i) => DOW[i] + " " + k), "รวม (ชม.)", "OT (ชม.)", "หมายเหตุ"];
+  const lines = [head.map(q).join(",")];
+  rows.forEach(r => lines.push([r.team, r.name, ...r.d.map(x => x ? fmtH(x.hours) : ""), fmtH(r.total), fmtH(r.ot), r.warn ? "บางวันไม่มีรูปเข้างานหรือเลิกงาน" : ""].map(q).join(",")));
+  const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "ชั่วโมง-OT_" + days[0] + "_ถึง_" + days[6] + (team ? "_" + team : "") + ".csv";
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+$("w-prev").onclick = () => { weekStart = shiftDay(weekStart, -7); renderOt(); };
+$("w-next").onclick = () => { weekStart = shiftDay(weekStart, 7); renderOt(); };
+$("w-this").onclick = () => { weekStart = sundayOf(todayKey()); renderOt(); };
+$("ot-team").onchange = renderOt;
+$("ot-reload").onclick = loadOtRecords;
+$("ot-csv").onclick = otCsv;
+
 /* ---------- boot ---------- */
 $("setup-warn").hidden = !!API;
-renderWorkerSelect(); route(); startGps(); loadWorkers(); refreshQueue(); flushQueue(false);
+renderWorkerSelect(); kind = defaultKind(); renderKinds(); route(); startGps(); loadWorkers(); refreshQueue(); flushQueue(false);
