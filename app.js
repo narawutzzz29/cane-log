@@ -109,19 +109,20 @@ async function attachPlace() {
   if (shot && shot.loc && placeKey(shot.loc) === placeKey(loc)) { shot.place = name; stamp(); }
 }
 
-/* ---------- photo kind (clock in / out / OT) ---------- */
-const KINDS = [["in", "เข้างาน"], ["work", "ระหว่างงาน"], ["out", "เลิกงาน"], ["ot", "ทำ OT"]];
-const kindLabel = k => (KINDS.find(x => x[0] === k) || [, ""])[1];
-let kind = "work";
+/* ---------- photo kind (clock in / clock out) ---------- */
+const KINDS = [["in", "เข้างาน"], ["out", "เลิกงาน"]];
+const KIND_LABELS = { in: "เข้างาน", out: "เลิกงาน", work: "ระหว่างงาน", ot: "ทำ OT" }; // old records may still have work/ot
+const kindLabel = k => KIND_LABELS[k] || "";
+let kind = "in";
 function defaultKind() {
-  // first photo of the day on this phone for this worker -> clock in
-  const w = workerName(); if (!w) return "work";
-  return ls("cane.lastday." + w) === todayKey() ? "work" : "in";
+  // already clocked in today on this phone -> next photo is clock out
+  const w = workerName(); if (!w) return "in";
+  return ls("cane.lastday." + w) === todayKey() && ls("cane.lastkind." + w) === "in" ? "out" : "in";
 }
 function renderKinds() {
   const box = $("kinds"); box.textContent = "";
   KINDS.forEach(([k, label]) => {
-    const b = document.createElement("button"); b.type = "button"; b.className = "chip" + (k === "ot" ? " ot" : ""); b.textContent = label;
+    const b = document.createElement("button"); b.type = "button"; b.className = "chip" + (k === "out" ? " ot" : ""); b.textContent = label;
     b.setAttribute("aria-pressed", k === kind); b.onclick = () => { kind = k; renderKinds(); if (shot) stamp(); };
     box.appendChild(b);
   });
@@ -213,7 +214,7 @@ $("save").onclick = async () => {
     place: shot.place || "", lat: shot.loc ? shot.loc.lat : null, lng: shot.loc ? shot.loc.lng : null, acc: shot.loc ? shot.loc.acc : null,
     image: $("cv").toDataURL("image/jpeg", .82)
   };
-  const done = () => { ls("cane.lastday." + w, dayKey(rec.takenAt)); kind = rec.kind === "in" ? "work" : rec.kind === "out" ? "in" : rec.kind; renderKinds(); shot = null; $("preview").hidden = true; $("task").value = ""; $("cap-note").hidden = true; scrollTo({ top: 0, behavior: "smooth" }); };
+  const done = () => { ls("cane.lastday." + w, dayKey(rec.takenAt)); ls("cane.lastkind." + w, rec.kind); kind = rec.kind === "in" ? "out" : "in"; renderKinds(); shot = null; $("preview").hidden = true; $("task").value = ""; $("cap-note").hidden = true; scrollTo({ top: 0, behavior: "smooth" }); };
   try {
     await apiPost(rec); toast("บันทึกแล้ว"); done();
   } catch (e) {
@@ -545,7 +546,7 @@ function card(r) {
   if (recTeam(r)) ph.appendChild(el("span", "tmb", recTeam(r)));
   const cb = el("div", "cb");
   cb.appendChild(el("div", "who", r.worker || "ไม่ระบุชื่อ"));
-  if (r.kind && r.kind !== "work") cb.appendChild(el("span", "kind-tag" + (r.kind === "ot" ? " ot" : ""), kindLabel(r.kind)));
+  if (r.kind && r.kind !== "work") cb.appendChild(el("span", "kind-tag" + (r.kind === "out" || r.kind === "ot" ? " ot" : ""), kindLabel(r.kind)));
   if (r.task) cb.appendChild(el("div", "task", r.task));
   const hasLL = typeof r.lat === "number" && typeof r.lng === "number" && !isNaN(r.lat);
   cb.appendChild(el("div", "place", r.place || (hasLL ? fmtLL(r.lat, r.lng) : "ไม่มีพิกัด GPS")));
@@ -604,7 +605,7 @@ function weekData() {
 }
 function openOt() {
   if (!weekStart) weekStart = sundayOf(todayKey());
-  $("ot-limit-txt").textContent = OT_LIMIT;
+  $("ot-limit-txt").textContent = $("ot-limit-txt2").textContent = OT_LIMIT;
   fillOtTeams();
   if (!API) return;
   if (!records.length || Date.now() - loadedAt > 60000) loadOtRecords(); else renderOt();
@@ -645,9 +646,10 @@ function renderOt() {
       const td = el("td", "hc");
       if (!x) td.appendChild(el("span", "ot-none", "–"));
       else {
-        const b = el("button", x.complete ? "" : "warn", fmtH(x.hours) + (x.complete ? "" : "*") + (x.ot ? " ᴼᵀ" : ""));
-        b.type = "button"; b.title = hm(x.start) + "–" + hm(x.end) + " น. · " + x.photos + " รูป";
-        b.onclick = () => toast(r.name + " · " + fmtDate(keyMs(days[i])) + " · " + hm(x.start) + "–" + hm(x.end) + " น. · " + fmtH(x.hours) + " ชม." + (x.complete ? "" : " (ไม่มีรูปเข้างานหรือเลิกงาน)"));
+        const b = el("button", x.complete ? "" : "warn");
+        b.append(el("b", "", fmtH(x.hours) + (x.complete ? "" : "*")), el("small", "", hm(x.start) + "–" + hm(x.end)));
+        b.type = "button"; b.title = "เข้างาน " + hm(x.start) + " · เลิกงาน " + hm(x.end) + " น. · " + x.photos + " รูป";
+        b.onclick = () => toast(r.name + " · " + fmtDate(keyMs(days[i])) + " · เข้างาน " + hm(x.start) + " เลิกงาน " + hm(x.end) + " น. · " + fmtH(x.hours) + " ชม." + (x.complete ? "" : " (ไม่มีรูปเข้างานหรือเลิกงาน)"));
         td.appendChild(b);
       }
       tr.appendChild(td);
@@ -662,9 +664,9 @@ function otCsv() {
   const { days, rows: all } = weekData(), team = $("ot-team").value;
   const rows = all.filter(r => !team || r.team === team);
   const q = v => '"' + String(v).replace(/"/g, '""') + '"';
-  const head = ["ทีม", "ชื่อ", ...days.map((k, i) => DOW[i] + " " + k), "รวม (ชม.)", "OT (ชม.)", "หมายเหตุ"];
+  const head = ["ทีม", "ชื่อ", ...days.flatMap((k, i) => [DOW[i] + " " + k + " เข้างาน", "เลิกงาน", "ชม."]), "รวม (ชม.)", "OT (ชม.)", "หมายเหตุ"];
   const lines = [head.map(q).join(",")];
-  rows.forEach(r => lines.push([r.team, r.name, ...r.d.map(x => x ? fmtH(x.hours) : ""), fmtH(r.total), fmtH(r.ot), r.warn ? "บางวันไม่มีรูปเข้างานหรือเลิกงาน" : ""].map(q).join(",")));
+  rows.forEach(r => lines.push([r.team, r.name, ...r.d.flatMap(x => x ? [hm(x.start), hm(x.end), fmtH(x.hours)] : ["", "", ""]), fmtH(r.total), fmtH(r.ot), r.warn ? "บางวันไม่มีรูปเข้างานหรือเลิกงาน" : ""].map(q).join(",")));
   const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "ชั่วโมง-OT_" + days[0] + "_ถึง_" + days[6] + (team ? "_" + team : "") + ".csv";
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
