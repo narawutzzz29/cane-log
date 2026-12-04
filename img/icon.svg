@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4b9a3f"/><stop offset="1" stop-color="#1f4d1b"/></linearGradient>
+    <linearGradient id="o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8f45"/><stop offset="1" stop-color="#e0531a"/></linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <circle cx="390" cy="120" r="46" fill="#ffd36b" opacity=".9"/>
+  <rect x="0" y="404" width="512" height="108" fill="#173a14"/>
+  <!-- standing cane at right -->
+  <g stroke="#b5dd74" stroke-width="11" stroke-linecap="round" fill="none">
+    <path d="M440 404 V215"/><path d="M472 404 V190"/>
+    <path d="M440 250 q-25 -35 -30 -80"/><path d="M472 225 q20 -40 22 -85"/><path d="M472 300 q-30 -25 -45 -55"/>
+  </g>
+  <g stroke="#1f4d1b" stroke-width="4" opacity=".55"><path d="M433 290 h14 M433 350 h14 M465 260 h14 M465 330 h14"/></g>
+  <!-- rear elevator going up-left -->
+  <path d="M150 300 L52 168 L84 148 L190 282 Z" fill="url(#o)" stroke="#2a1a10" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M40 160 h56 v26 h-56 z" fill="#2b2b2b" stroke="#111" stroke-width="5" transform="rotate(-36 68 173)"/>
+  <!-- body -->
+  <rect x="120" y="262" width="250" height="100" rx="14" fill="url(#o)" stroke="#2a1a10" stroke-width="6"/>
+  <rect x="150" y="214" width="96" height="50" rx="8" fill="#2b2b2b" stroke="#111" stroke-width="5"/>
+  <!-- cab -->
+  <path d="M262 262 V176 q0 -16 16 -16 h80 q18 0 20 18 l8 84 Z" fill="url(#o)" stroke="#2a1a10" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M280 254 V186 q0 -8 8 -8 h62 q9 0 10 9 l6 67 Z" fill="#d6eef8" stroke="#2a1a10" stroke-width="4"/>
+  <!-- front crop divider going down to ground -->
+  <path d="M362 290 L440 398 L414 410 L340 320 Z" fill="url(#o)" stroke="#2a1a10" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M404 402 h52 l10 10 h-62 z" fill="#e8e8e8" stroke="#2a1a10" stroke-width="4"/>
+  <!-- wheels -->
+  <g stroke="#111" stroke-width="6">
+    <circle cx="186" cy="372" r="46" fill="#222"/><circle cx="186" cy="372" r="20" fill="#ff7a2e"/>
+    <circle cx="322" cy="384" r="32" fill="#222"/><circle cx="322" cy="384" r="14" fill="#ff7a2e"/>
+  </g>
+</svg>
