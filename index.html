@@ -17,6 +17,7 @@
   <nav aria-label="หน้า">
     <a href="#capture" id="nav-capture">ถ่ายรูป</a>
     <a href="#office" id="nav-office">แดชบอร์ด</a>
+    <a href="#ot" id="nav-ot">ชั่วโมง/OT</a>
   </nav>
 </div></header>
 
@@ -36,6 +37,11 @@
     <label for="worker">ชื่อผู้ถ่าย</label>
     <select id="worker"><option value="">กำลังโหลดรายชื่อ…</option></select>
     <input type="text" id="worker-other" placeholder="พิมพ์ชื่อ" hidden>
+  </div>
+
+  <div class="field">
+    <label id="kind-lbl">ประเภทรูป</label>
+    <div class="chips kinds" id="kinds" role="group" aria-labelledby="kind-lbl"></div>
   </div>
 
   <div class="field">
@@ -119,6 +125,29 @@
     </div>
   </div>
 </section>
+<!-- ============ HOURS / OT ============ -->
+<section id="v-ot" hidden><div class="wrap wide ot-wrap">
+  <div class="ot-head">
+    <div>
+      <h1>ชั่วโมงทำงานและ OT</h1>
+      <p class="sub">นับสัปดาห์ละ อาทิตย์–เสาร์ ส่วนที่เกิน <b id="ot-limit-txt">36</b> ชั่วโมงต่อสัปดาห์คือ OT</p>
+    </div>
+    <button class="btn ghost" id="ot-reload" type="button">โหลดใหม่</button>
+  </div>
+  <div class="ot-ctrl">
+    <div class="weekbar">
+      <button class="btn ghost" id="w-prev" type="button" aria-label="สัปดาห์ก่อน">‹</button>
+      <span id="w-label" class="w-label"></span>
+      <button class="btn ghost" id="w-next" type="button" aria-label="สัปดาห์ถัดไป">›</button>
+      <button class="btn ghost" id="w-this" type="button">สัปดาห์นี้</button>
+    </div>
+    <div class="field"><label for="ot-team">ทีม</label><select id="ot-team"><option value="">ทุกทีม</option></select></div>
+    <button class="btn" id="ot-csv" type="button">ดาวน์โหลดตาราง (Excel)</button>
+  </div>
+  <div class="ot-sum" id="ot-sum"></div>
+  <div class="ot-table-wrap"><table class="ot-table" id="ot-table"></table></div>
+  <p class="sub ot-note">วิธีนับ: แต่ละวันนับจากรูป “เข้างาน” ถึงรูป “เลิกงาน” หรือรูป “ทำ OT” ใบสุดท้าย ถ้าไม่มีรูปเข้างานหรือเลิกงาน จะใช้รูปแรกหรือรูปสุดท้ายของวันแทน และมีเครื่องหมาย * ให้ตรวจสอบ กดตัวเลขในตารางเพื่อดูเวลาเข้า-ออก</p>
+</div></section>
 </main>
 
 <div class="viewer" id="viewer" hidden><img id="viewer-img" alt="รูปงาน"><button class="btn ghost" id="viewer-x" type="button">ปิด</button></div>
