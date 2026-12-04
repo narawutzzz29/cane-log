@@ -480,6 +480,47 @@ function saveBlob(blob, name) {
   const u = URL.createObjectURL(blob), a = el("a"); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
+// put a day's clock-in and clock-out photos side by side in one JPEG
+const blobImg = b => window.createImageBitmap ? createImageBitmap(b) : new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = URL.createObjectURL(b); });
+async function pairImage(fin, fout, info) {
+  const [a, b] = await Promise.all([blobImg(fin.blob), blobImg(fout.blob)]);
+  const H = Math.min(1600, a.height, b.height), wa = Math.round(a.width * H / a.height), wb = Math.round(b.width * H / b.height);
+  const gap = Math.round(H * .012), W = wa + wb + gap, top = Math.round(Math.max(64, H * .085)), lab = Math.round(top * .62);
+  const c = document.createElement("canvas"); c.width = W; c.height = top + lab + H;
+  const g = c.getContext("2d");
+  g.fillStyle = "#1d2619"; g.fillRect(0, 0, W, c.height);
+  g.fillStyle = "#fff"; g.textBaseline = "middle";
+  const fs = Math.round(top * .36);
+  g.font = `600 ${fs}px 'IBM Plex Sans Thai', sans-serif`;
+  g.fillText(info.title, Math.round(fs * .6), top * .36, W - fs * 1.2);
+  g.font = `500 ${Math.round(fs * .78)}px 'IBM Plex Sans Thai', sans-serif`; g.fillStyle = "#f2b45c";
+  g.fillText(info.sub, Math.round(fs * .6), top * .76, W - fs * 1.2);
+  const bar = (x, w, t, col) => { g.fillStyle = col; g.fillRect(x, top, w, lab); g.fillStyle = "#fff"; g.font = `600 ${Math.round(lab * .5)}px 'IBM Plex Sans Thai', sans-serif`; g.textAlign = "center"; g.fillText(t, x + w / 2, top + lab / 2); g.textAlign = "left"; };
+  bar(0, wa, "เข้างาน " + hhmm(fin.t) + " น.", "#2f6b2a"); bar(wa + gap, wb, "เลิกงาน " + hhmm(fout.t) + " น.", "#d9771f");
+  g.drawImage(a, 0, top + lab, wa, H); g.drawImage(b, wa + gap, top + lab, wb, H);
+  return await new Promise(ok => c.toBlob(ok, "image/jpeg", .85));
+}
+async function pairDays(files, name) {
+  const by = {}; files.forEach(f => (by[dayKey(f.t)] = by[dayKey(f.t)] || []).push(f));
+  const out = [], used = new Set();
+  for (const k of Object.keys(by).sort()) {
+    const fs = by[k], fin = fs.find(f => f.r.kind === "in"), fout = fin && fs.filter(f => f.r.kind === "out" && f.t > fin.t).pop();
+    if (!fin || !fout) { out.push(...fs); continue; }
+    try {
+      const x = dayHours(records.filter(r => r.worker === name && dayKey(r.takenAt) === k)) || { hours: (fout.t - fin.t) / 3.6e6, otH: 0 };
+      const team = teamOf[name] || fin.r.team || "", area = safeName(fin.r.place || fout.r.place) || "ไม่ระบุพื้นที่";
+      const blob = await pairImage(fin, fout, {
+        title: name + (team ? "  ·  ทีม " + team : "") + "  ·  " + fmtDateLong(keyMs(k)),
+        sub: "เข้างาน " + hhmm(fin.t) + " – เลิกงาน " + hhmm(fout.t) + " น.  ·  ทำงาน " + fmtH(x.hours) + " ชม." + (x.otH > 0 ? "  ·  OT " + fmtH(x.otH) + " ชม." : "") + "  ·  " + area
+      });
+      let base = safeName(name) + "_" + k + "_เข้า" + hhmm(fin.t).replace(":", ".") + "-เลิก" + hhmm(fout.t).replace(":", ".") + "_" + area, nm = base + ".jpg", i = 2;
+      while (used.has(nm)) nm = base + "_" + (i++) + ".jpg"; used.add(nm);
+      out.push({ name: nm, blob, t: fin.t, paired: true });
+      fs.filter(f => f !== fin && f !== fout).forEach(f => out.push(f));
+    } catch (e) { out.push(...fs); }
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
 const b64Blob = (b64, mime) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Blob([u], { type: mime || "image/jpeg" }); };
 let dlBusy = false;
 async function downloadPhotos(name, endKey, days, status, btns) {
@@ -487,7 +528,7 @@ async function downloadPhotos(name, endKey, days, status, btns) {
   const rs = personRecs(name, endKey, days);
   if (!rs.length) { status.textContent = "ไม่มีรูปในช่วงนี้"; return; }
   dlBusy = true; btns.forEach(b => b.disabled = true);
-  const used = new Set(), files = [];
+  const used = new Set(); let files = [];
   let done = 0, failed = 0, oldScript = false;
   status.textContent = "กำลังเตรียมรูป 0/" + rs.length + "…";
   const queue = rs.slice();
@@ -497,7 +538,7 @@ async function downloadPhotos(name, endKey, days, status, btns) {
       try {
         const j = await apiGet({ action: "photo", id: r.photoId });
         if (!j.data) { oldScript = true; break; }
-        files.push({ name: photoFileName(r, used), blob: b64Blob(j.data, j.mime), t: r.takenAt });
+        files.push({ name: photoFileName(r, used), blob: b64Blob(j.data, j.mime), t: r.takenAt, r });
       } catch (e) { failed++; }
       done++; status.textContent = "กำลังเตรียมรูป " + done + "/" + rs.length + "…";
     }
@@ -507,6 +548,9 @@ async function downloadPhotos(name, endKey, days, status, btns) {
     if (oldScript) { status.textContent = "ยังดาวน์โหลดไม่ได้: ต้องอัปเดต Apps Script เป็นเวอร์ชันใหม่ก่อน (Deploy > Manage deployments > New version)"; return; }
     if (!files.length) { status.textContent = "ดาวน์โหลดไม่สำเร็จ ลองใหม่อีกครั้ง"; return; }
     files.sort((a, b) => a.t - b.t);
+    status.textContent = "กำลังรวมรูปเข้างาน–เลิกงาน…";
+    const raw = files.length; files = await pairDays(files, name);
+    const pairs = files.filter(f => f.paired).length;
     const start = shiftDay(endKey, -days + 1);
     if (files.length === 1) saveBlob(files[0].blob, files[0].name);
     else {
@@ -516,14 +560,14 @@ async function downloadPhotos(name, endKey, days, status, btns) {
       const out = await zip.generateAsync({ type: "blob" });
       saveBlob(out, safeName(name) + "_" + (days === 1 ? endKey : start + "_ถึง_" + endKey) + ".zip");
     }
-    status.textContent = "ดาวน์โหลดแล้ว " + files.length + " รูป" + (failed ? " (โหลดไม่ได้ " + failed + " รูป)" : "");
+    status.textContent = "ดาวน์โหลดแล้ว " + raw + " รูป" + (pairs ? " (รวมเข้างาน+เลิกงานเป็นภาพเดียว " + pairs + " วัน)" : "") + (failed ? " (โหลดไม่ได้ " + failed + " รูป)" : "");
   } catch (e) { status.textContent = "ดาวน์โหลดไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่"; }
   finally { dlBusy = false; btns.forEach(b => b.disabled = false); }
 }
 function downloadBar(name, endKey) {
   const bar = el("div", "dl");
   const head = el("div", "dl-h");
-  head.append(el("b", "", "ดาวน์โหลดรูป"), el("span", "", "นับย้อนหลังถึง " + fmtDate(keyMs(endKey)) + " · ชื่อไฟล์: ชื่อ_วันที่_เวลา_พื้นที่"));
+  head.append(el("b", "", "ดาวน์โหลดรูป"), el("span", "", "นับย้อนหลังถึง " + fmtDate(keyMs(endKey)) + " · วันที่มีรูปเข้างานและเลิกงาน จะรวมเป็นภาพเดียว"));
   const row = el("div", "dl-row"), status = el("div", "dl-s"), btns = [];
   [[1, "1 วัน"], [15, "15 วัน"], [30, "30 วัน"]].forEach(([d, label]) => {
     const n = personRecs(name, endKey, d).length;
