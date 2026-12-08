@@ -248,3 +248,7 @@ summary{cursor:pointer;font-weight:600}
 @media (max-width:560px){.ot-sum{grid-template-columns:repeat(2,minmax(0,1fr))}.w-label{min-width:0;flex:1 1 100%;order:-1;text-align:left}}
 .kind-tag{align-self:flex-start;font-size:.78rem;font-weight:600;border-radius:6px;padding:1px 8px;background:var(--surface2);color:var(--fg)}
 .kind-tag.ot{background:#d9771f;color:#fff}
+.keep{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:15px;color:var(--fg)}
+.keep input{width:20px;height:20px;accent-color:#2f6b2a}
+.keep-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--surface2);border:1px solid var(--line)}
+.keep-bar span{flex:1 1 160px;font-size:14px}

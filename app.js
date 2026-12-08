@@ -199,6 +199,36 @@ async function flushQueue(manual) {
 $("queue-send").onclick = () => flushQueue(true);
 addEventListener("online", () => flushQueue(false));
 
+/* ---------- keep a copy of the stamped photo on the phone ---------- */
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+$("keep-local").checked = ls("cane.keeplocal") !== "0";
+$("keep-local").onchange = () => ls("cane.keeplocal", $("keep-local").checked ? "1" : "0");
+let keepFile = null;
+function dataUrlFile(u, name) { const b = atob(u.split(",")[1]), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new File([a], name, { type: "image/jpeg" }); }
+function keepName(rec) { return (rec.worker + "_" + dayKey(rec.takenAt) + "_" + fmtTime(rec.takenAt).slice(0, 5).replace(":", ".") + "น_" + (kindLabel(rec.kind) || "รูป")).replace(/[\\/:*?"<>|\s]+/g, "_") + ".jpg"; }
+async function shareKeep(f) {
+  // iPhone: the share sheet has "Save Image", which puts it in Photos
+  await navigator.share({ files: [f] });
+}
+function downloadKeep(f) {
+  // Android / computer: saved to Downloads, which shows in the gallery app
+  const u = URL.createObjectURL(f), a = document.createElement("a"); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+}
+async function keepOnDevice(rec) {
+  if (!$("keep-local").checked) return;
+  const f = dataUrlFile(rec.image, keepName(rec));
+  if (isIOS && navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await shareKeep(f); return; }
+    catch (e) { if (e && e.name === "AbortError") return; keepFile = f; $("keep-bar").hidden = false; return; }
+  }
+  try { downloadKeep(f); } catch (e) { keepFile = f; $("keep-bar").hidden = false; }
+}
+$("keep-go").onclick = async () => {
+  if (!keepFile) { $("keep-bar").hidden = true; return; }
+  try { if (isIOS && navigator.canShare && navigator.canShare({ files: [keepFile] })) await shareKeep(keepFile); else downloadKeep(keepFile); keepFile = null; $("keep-bar").hidden = true; } catch (e) { }
+};
+$("keep-x").onclick = () => { keepFile = null; $("keep-bar").hidden = true; };
+
 $("save").onclick = async () => {
   if (!shot) return;
   if (!API) { toast("ยังไม่ได้ตั้งค่าที่เก็บข้อมูล (config.js)"); return; }
@@ -214,6 +244,7 @@ $("save").onclick = async () => {
     place: shot.place || "", lat: shot.loc ? shot.loc.lat : null, lng: shot.loc ? shot.loc.lng : null, acc: shot.loc ? shot.loc.acc : null,
     image: $("cv").toDataURL("image/jpeg", .82)
   };
+  $("keep-bar").hidden = true; keepOnDevice(rec);
   const done = () => { ls("cane.lastday." + w, dayKey(rec.takenAt)); ls("cane.lastkind." + w, rec.kind); kind = rec.kind === "in" ? "out" : "in"; renderKinds(); shot = null; $("preview").hidden = true; $("task").value = ""; $("cap-note").hidden = true; scrollTo({ top: 0, behavior: "smooth" }); };
   try {
     await apiPost(rec); toast("บันทึกแล้ว"); done();
