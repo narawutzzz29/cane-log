@@ -143,15 +143,11 @@ $("photo").onchange = async () => {
   if (!bmp) { toast("เปิดรูปนี้ไม่ได้ ลองถ่ายใหม่อีกครั้ง"); return; }
   const fresh = fix && Date.now() - fix.at < 120000 ? fix : null;
   shot = { bmp, takenAt: Date.now(), loc: fresh, place: "" };
-  const placeP = attachPlace();
+  attachPlace();
   const n = $("cap-note");
   if (!shot.loc) { n.textContent = "ยังไม่ได้พิกัด GPS รอสักครู่ พิกัดจะเติมลงรูปเองเมื่อจับสัญญาณได้"; n.hidden = false; } else n.hidden = true;
   await stamp();
   $("preview").hidden = false; $("preview").scrollIntoView({ behavior: "smooth", block: "start" });
-  // like a timestamp camera: keep the stamped photo on the phone right away
-  const me = shot;
-  if (me.loc && navigator.onLine) await Promise.race([placeP, new Promise(r => setTimeout(r, 3000))]);
-  if (shot === me) { await stamp(); keepOnDevice({ worker: workerName(), takenAt: me.takenAt, kind, image: $("cv").toDataURL("image/jpeg", .9) }); }
 };
 async function stamp() {
   if (!shot) return;
@@ -234,6 +230,8 @@ $("save").onclick = async () => {
   if (!shot) return;
   if (!API) { toast("ยังไม่ได้ตั้งค่าที่เก็บข้อมูล (config.js)"); return; }
   const w = workerName(); if (!w) { toast("กรุณาเลือกชื่อผู้ถ่ายก่อน"); return; }
+  // download the stamped photo to the phone now, while the tap still counts (iPhone needs it)
+  keepOnDevice({ worker: w, takenAt: shot.takenAt, kind, image: $("cv").toDataURL("image/jpeg", .9) });
   const btn = $("save"); btn.disabled = true; btn.textContent = "กำลังบันทึก…";
   if (shot.loc && !shot.place && navigator.onLine) {
     const name = await Promise.race([lookupPlace(shot.loc), new Promise(r => setTimeout(() => r(""), 4000))]);
@@ -251,7 +249,7 @@ $("save").onclick = async () => {
   } catch (e) {
     try { await idb.put(rec); toast("ไม่มีสัญญาณ เก็บรูปไว้ในเครื่องแล้ว จะส่งให้เองเมื่อมีสัญญาณ"); done(); await refreshQueue(); }
     catch (e2) { toast("บันทึกไม่สำเร็จ ลองอีกครั้ง"); }
-  } finally { btn.disabled = false; btn.textContent = "บันทึก"; }
+  } finally { btn.disabled = false; btn.textContent = "บันทึก + เก็บรูปลงเครื่อง"; }
 };
 
 /* ---------- dashboard ---------- */
