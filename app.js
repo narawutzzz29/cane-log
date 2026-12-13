@@ -3,7 +3,7 @@ const API = (window.CANE_CONFIG && window.CANE_CONFIG.API_URL || "").trim();
 const TZ = "Asia/Bangkok";
 const $ = id => document.getElementById(id);
 
-let teams = [], fix = null, shot = null, records = [], teamOf = {};
+let teams = [], fix = null, shot = null, shots = [], records = [], teamOf = {};
 
 /* ---------- helpers ---------- */
 function ls(k, v) { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } }
@@ -55,7 +55,8 @@ function renderWorkerSelect() {
 function workerName() { const s = $("worker"); return s.value === "__other" ? $("worker-other").value.trim() : s.value; }
 $("worker").onchange = () => { $("worker-other").hidden = $("worker").value !== "__other"; const w = workerName(); if (w) ls("cane.worker", w); kind = defaultKind(); renderKinds(); if (shot) stamp(); };
 $("worker-other").oninput = () => { const w = workerName(); if (w) ls("cane.worker", w); if (shot) stamp(); };
-$("task").oninput = () => { if (shot) stamp(); };
+$("task").value = ls("cane.task") || "";
+$("task").oninput = () => { ls("cane.task", $("task").value); if (shot) stamp(); };
 
 async function loadWorkers() {
   try { const c = ls("cane.teams"); if (c) { teams = JSON.parse(c); indexTeams(); renderWorkerSelect(); } } catch (e) {}
@@ -73,7 +74,8 @@ function startGps() {
     fix = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy), at: Date.now() };
     setGps(fix.acc <= 50 ? "ok" : "warn", "GPS พร้อม ±" + fix.acc + " ม. · " + fmtLL(fix.lat, fix.lng));
     lookupPlace(fix).then(n => { if (n && fix && placeKey(fix) === placeKey({ lat: p.coords.latitude, lng: p.coords.longitude })) setGps(fix.acc <= 50 ? "ok" : "warn", n + " · ±" + fix.acc + " ม."); });
-    if (shot && (!shot.loc || (fix.acc < (shot.loc.acc || 1e9) && Date.now() - shot.takenAt < 60000))) { shot.loc = fix; $("cap-note").hidden = true; stamp(); attachPlace(); }
+    shots.forEach(s => { if (!s.loc || (fix.acc < (s.loc.acc || 1e9) && Date.now() - s.takenAt < 60000)) { s.loc = fix; attachPlace(s); } });
+    if (shot && shot.loc === fix) { $("cap-note").hidden = true; stamp(); }
   }, e => {
     setGps("bad", e.code === 1 ? "ไม่ได้อนุญาตให้ใช้ตำแหน่ง กรุณาเปิด Location และอนุญาตให้เว็บนี้ใช้ตำแหน่ง แล้วรีเฟรชหน้า" : "ยังหาตำแหน่งไม่ได้ ลองออกไปที่โล่ง");
   }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 });
@@ -102,11 +104,11 @@ function lookupPlace(l) {
     .then(name => { if (!name) delete placeCache[k]; return name; });
   placeCache[k] = p; return p;
 }
-async function attachPlace() {
-  if (!shot || !shot.loc) return;
-  const loc = shot.loc; shot.placeFor = placeKey(loc);
+async function attachPlace(s = shot) {
+  if (!s || !s.loc) return;
+  const loc = s.loc; s.placeFor = placeKey(loc);
   const name = await lookupPlace(loc);
-  if (shot && shot.loc && placeKey(shot.loc) === placeKey(loc)) { shot.place = name; stamp(); }
+  if (s.loc && placeKey(s.loc) === placeKey(loc)) { s.place = name; if (s === shot) stamp(); }
 }
 
 /* ---------- photo kind (clock in / clock out) ---------- */
@@ -133,7 +135,9 @@ $("shoot").onclick = () => {
   if (!workerName()) { toast("กรุณาเลือกชื่อผู้ถ่ายก่อน"); $("worker").focus(); return; }
   $("photo").value = ""; $("photo").click();
 };
-$("retake").onclick = () => $("shoot").click();
+// ถ่ายใหม่ = replace the photo on screen; ถ่ายเพิ่ม = keep it and add another
+$("retake").onclick = () => { if (shot) { shots = shots.filter(s => s !== shot); shot = shots[shots.length - 1] || null; } $("shoot").click(); };
+$("more").onclick = () => $("shoot").click();
 $("photo").onchange = async () => {
   const f = $("photo").files[0]; if (!f) return;
   let bmp;
@@ -143,17 +147,37 @@ $("photo").onchange = async () => {
   if (!bmp) { toast("เปิดรูปนี้ไม่ได้ ลองถ่ายใหม่อีกครั้ง"); return; }
   const fresh = fix && Date.now() - fix.at < 120000 ? fix : null;
   shot = { bmp, takenAt: Date.now(), loc: fresh, place: "" };
-  attachPlace();
+  shots.push(shot);
+  attachPlace(shot);
   const n = $("cap-note");
   if (!shot.loc) { n.textContent = "ยังไม่ได้พิกัด GPS รอสักครู่ พิกัดจะเติมลงรูปเองเมื่อจับสัญญาณได้"; n.hidden = false; } else n.hidden = true;
   await stamp();
   $("preview").hidden = false; $("preview").scrollIntoView({ behavior: "smooth", block: "start" });
 };
 async function stamp() {
-  if (!shot) return;
+  if (!shot) { renderThumbs(); return; }
   try { await Promise.all([document.fonts.load("600 40px Kanit"), document.fonts.load("500 30px 'IBM Plex Sans Thai'"), document.fonts.load("500 30px 'IBM Plex Mono'")]); } catch (e) {}
+  if (shot) renderShot(shot, $("cv"));
+  renderThumbs();
+}
+function renderThumbs() {
+  const box = $("thumbs"); box.textContent = "";
+  box.hidden = shots.length < 2;
+  $("shot-count").textContent = shots.length > 1 ? shots.length + " รูป" : "";
+  $("save").textContent = shots.length > 1 ? "บันทึก " + shots.length + " รูป + เก็บลงเครื่อง" : "บันทึก + เก็บรูปลงเครื่อง";
+  shots.forEach((s, i) => {
+    const d = document.createElement("div"); d.className = "th" + (s === shot ? " on" : "");
+    const c = document.createElement("canvas"), k = 120 / Math.max(s.bmp.width, s.bmp.height);
+    c.width = Math.round(s.bmp.width * k); c.height = Math.round(s.bmp.height * k); c.getContext("2d").drawImage(s.bmp, 0, 0, c.width, c.height);
+    c.onclick = () => { shot = s; stamp(); };
+    const x = document.createElement("button"); x.type = "button"; x.textContent = "✕"; x.setAttribute("aria-label", "ลบรูปที่ " + (i + 1));
+    x.onclick = () => { shots = shots.filter(t => t !== s); if (shot === s) shot = shots[shots.length - 1] || null; if (!shots.length) { $("preview").hidden = true; } stamp(); };
+    d.append(c, x); box.appendChild(d);
+  });
+}
+function renderShot(shot, cv) {
   const MAX = 1600, b = shot.bmp, sc = Math.min(1, MAX / Math.max(b.width, b.height));
-  const W = Math.round(b.width * sc), H = Math.round(b.height * sc), cv = $("cv"), c = cv.getContext("2d");
+  const W = Math.round(b.width * sc), H = Math.round(b.height * sc), c = cv.getContext("2d");
   cv.width = W; cv.height = H; c.drawImage(b, 0, 0, W, H);
   const u = Math.max(W, H) / 1600, fs = Math.round(Math.max(18, 34 * u * (W < H ? 1.15 : 1)));
   const w = workerName(), team = teamOf[w];
@@ -204,52 +228,58 @@ const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platfor
 let keepFile = null;
 function dataUrlFile(u, name) { const b = atob(u.split(",")[1]), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return new File([a], name, { type: "image/jpeg" }); }
 function keepName(rec) { return (rec.worker + "_" + dayKey(rec.takenAt) + "_" + fmtTime(rec.takenAt).slice(0, 5).replace(":", ".") + "น_" + (kindLabel(rec.kind) || "รูป")).replace(/[\\/:*?"<>|\s]+/g, "_") + ".jpg"; }
-async function shareKeep(f) {
-  // iPhone: the share sheet has "Save Image", which puts it in Photos
-  await navigator.share({ files: [f] });
+async function shareKeep(fs) {
+  // iPhone: the share sheet has "Save Images", which puts them in Photos
+  await navigator.share({ files: fs });
 }
 function downloadKeep(f) {
   // Android / computer: saved to Downloads, which shows in the gallery app
   const u = URL.createObjectURL(f), a = document.createElement("a"); a.href = u; a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
 }
-async function keepOnDevice(rec) {
-  const f = dataUrlFile(rec.image, keepName(rec));
-  if (isIOS && navigator.canShare && navigator.canShare({ files: [f] })) {
-    try { await shareKeep(f); return; }
-    catch (e) { if (e && e.name === "AbortError") return; keepFile = f; $("keep-bar").hidden = false; return; }
+async function keepOnDevice(recs) {
+  const used = {}, fs = recs.map(r => { let n = keepName(r); if (used[n]) n = n.replace(/\.jpg$/, "_" + (++used[n]) + ".jpg"); else used[n] = 1; return dataUrlFile(r.image, n); });
+  if (isIOS && navigator.canShare && navigator.canShare({ files: fs })) {
+    try { await shareKeep(fs); return; }
+    catch (e) { if (e && e.name === "AbortError") return; keepFile = fs; $("keep-bar").hidden = false; return; }
   }
-  try { downloadKeep(f); } catch (e) { keepFile = f; $("keep-bar").hidden = false; }
+  try { fs.forEach((f, i) => setTimeout(() => downloadKeep(f), i * 400)); } catch (e) { keepFile = fs; $("keep-bar").hidden = false; }
 }
 $("keep-go").onclick = async () => {
   if (!keepFile) { $("keep-bar").hidden = true; return; }
-  try { if (isIOS && navigator.canShare && navigator.canShare({ files: [keepFile] })) await shareKeep(keepFile); else downloadKeep(keepFile); keepFile = null; $("keep-bar").hidden = true; } catch (e) { }
+  try { if (isIOS && navigator.canShare && navigator.canShare({ files: keepFile })) await shareKeep(keepFile); else keepFile.forEach((f, i) => setTimeout(() => downloadKeep(f), i * 400)); keepFile = null; $("keep-bar").hidden = true; } catch (e) { }
 };
 $("keep-x").onclick = () => { keepFile = null; $("keep-bar").hidden = true; };
 
 $("save").onclick = async () => {
-  if (!shot) return;
+  if (!shots.length) return;
   if (!API) { toast("ยังไม่ได้ตั้งค่าที่เก็บข้อมูล (config.js)"); return; }
   const w = workerName(); if (!w) { toast("กรุณาเลือกชื่อผู้ถ่ายก่อน"); return; }
-  // download the stamped photo to the phone now, while the tap still counts (iPhone needs it)
-  keepOnDevice({ worker: w, takenAt: shot.takenAt, kind, image: $("cv").toDataURL("image/jpeg", .9) });
+  const list = shots.slice(), k = kind, task = $("task").value.trim(), off = document.createElement("canvas");
+  // download the stamped photos to the phone now, while the tap still counts (iPhone needs it)
+  keepOnDevice(list.map(s => { renderShot(s, off); return { worker: w, takenAt: s.takenAt, kind: k, image: off.toDataURL("image/jpeg", .9) }; }));
   const btn = $("save"); btn.disabled = true; btn.textContent = "กำลังบันทึก…";
-  if (shot.loc && !shot.place && navigator.onLine) {
-    const name = await Promise.race([lookupPlace(shot.loc), new Promise(r => setTimeout(() => r(""), 4000))]);
-    if (name && shot) { shot.place = name; await stamp(); }
+  if (navigator.onLine) await Promise.all(list.filter(s => s.loc && !s.place).map(s =>
+    Promise.race([lookupPlace(s.loc), new Promise(r => setTimeout(() => r(""), 4000))]).then(n => { if (n) s.place = n; })));
+  let sent = 0, queued = 0, failed = 0, last = 0;
+  for (const s of list) {
+    renderShot(s, off);
+    const rec = {
+      action: "save", id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)),
+      worker: w, team: teamOf[w] || "", kind: k, task, takenAt: s.takenAt,
+      place: s.place || "", lat: s.loc ? s.loc.lat : null, lng: s.loc ? s.loc.lng : null, acc: s.loc ? s.loc.acc : null,
+      image: off.toDataURL("image/jpeg", .82)
+    };
+    btn.textContent = "กำลังบันทึก " + (sent + queued + failed + 1) + "/" + list.length + "…";
+    try { await apiPost(rec); sent++; last = rec.takenAt; }
+    catch (e) { try { await idb.put(rec); queued++; last = rec.takenAt; } catch (e2) { failed++; } }
   }
-  const rec = {
-    action: "save", id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)),
-    worker: w, team: teamOf[w] || "", kind, task: $("task").value.trim(), takenAt: shot.takenAt,
-    place: shot.place || "", lat: shot.loc ? shot.loc.lat : null, lng: shot.loc ? shot.loc.lng : null, acc: shot.loc ? shot.loc.acc : null,
-    image: $("cv").toDataURL("image/jpeg", .82)
-  };
-  const done = () => { $("keep-bar").hidden = true; keepFile = null; ls("cane.lastday." + w, dayKey(rec.takenAt)); ls("cane.lastkind." + w, rec.kind); kind = rec.kind === "in" ? "out" : "in"; renderKinds(); shot = null; $("preview").hidden = true; $("task").value = ""; $("cap-note").hidden = true; scrollTo({ top: 0, behavior: "smooth" }); };
-  try {
-    await apiPost(rec); toast("บันทึกแล้ว"); done();
-  } catch (e) {
-    try { await idb.put(rec); toast("ไม่มีสัญญาณ เก็บรูปไว้ในเครื่องแล้ว จะส่งให้เองเมื่อมีสัญญาณ"); done(); await refreshQueue(); }
-    catch (e2) { toast("บันทึกไม่สำเร็จ ลองอีกครั้ง"); }
-  } finally { btn.disabled = false; btn.textContent = "บันทึก + เก็บรูปลงเครื่อง"; }
+  btn.disabled = false;
+  if (failed) { toast("บันทึกไม่สำเร็จ " + failed + " รูป ลองอีกครั้ง"); renderThumbs(); return; }
+  ls("cane.lastday." + w, dayKey(last)); ls("cane.lastkind." + w, k); kind = k === "in" ? "out" : "in"; renderKinds();
+  shots = []; shot = null; $("preview").hidden = true; $("cap-note").hidden = true; renderThumbs();
+  scrollTo({ top: 0, behavior: "smooth" });
+  if (queued) { toast("ไม่มีสัญญาณ เก็บ " + queued + " รูปไว้ในเครื่องแล้ว จะส่งให้เองเมื่อมีสัญญาณ"); await refreshQueue(); }
+  else toast("บันทึกแล้ว " + sent + " รูป");
 };
 
 /* ---------- dashboard ---------- */

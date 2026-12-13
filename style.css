@@ -252,3 +252,9 @@ summary{cursor:pointer;font-weight:600}
 .keep input{width:20px;height:20px;accent-color:#2f6b2a}
 .keep-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--surface2);border:1px solid var(--line)}
 .keep-bar span{flex:1 1 160px;font-size:14px}
+.thumbs{display:flex;gap:10px;overflow-x:auto;padding:8px 8px 4px 0}
+.thumbs .th{position:relative;flex:0 0 auto}
+.thumbs .th canvas{height:72px;width:auto;border-radius:8px;border:3px solid transparent;cursor:pointer;display:block}
+.thumbs .th.on canvas{border-color:#d9771f}
+.thumbs .th button{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:0;background:#1d2619;color:#fff;font-size:13px;line-height:24px;padding:0;cursor:pointer}
+.preview .row{flex-wrap:wrap}
