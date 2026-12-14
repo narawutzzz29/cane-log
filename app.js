@@ -566,11 +566,11 @@ async function pairDays(files, name) {
     const fs = by[k], fin = fs.find(f => f.r.kind === "in"), fout = fin && fs.filter(f => f.r.kind === "out" && f.t > fin.t).pop();
     if (!fin || !fout) { out.push(...fs); continue; }
     try {
-      const x = dayHours(records.filter(r => r.worker === name && dayKey(r.takenAt) === k)) || { hours: (fout.t - fin.t) / 3.6e6, otH: 0 };
+      const x = dayHours(records.filter(r => r.worker === name && dayKey(r.takenAt) === k)) || { hours: (fout.t - fin.t) / 3.6e6, ot15: 0, ot3: 0 };
       const team = teamOf[name] || fin.r.team || "", area = safeName(fin.r.place || fout.r.place) || "ไม่ระบุพื้นที่";
       const blob = await pairImage(fin, fout, {
         title: name + (team ? "  ·  ทีม " + team : "") + "  ·  " + fmtDateLong(keyMs(k)),
-        sub: "เข้างาน " + hhmm(fin.t) + " – เลิกงาน " + hhmm(fout.t) + " น.  ·  ทำงาน " + fmtH(x.hours) + " ชม." + (x.otH > 0 ? "  ·  OT " + fmtH(x.otH) + " ชม." : "") + "  ·  " + area
+        sub: "เข้างาน " + hhmm(fin.t) + " – เลิกงาน " + hhmm(fout.t) + " น.  ·  ทำงาน " + fmtH(x.hours) + " ชม." + (x.ot15 > 0 ? "  ·  OT 1.5 แรง " + fmtH(x.ot15) + " ชม." : "") + (x.ot3 > 0 ? "  ·  OT 3 แรง " + fmtH(x.ot3) + " ชม." : "") + "  ·  " + area
       });
       let base = safeName(name) + "_" + k + "_เข้า" + hhmm(fin.t).replace(":", ".") + "-เลิก" + hhmm(fout.t).replace(":", ".") + "_" + area, nm = base + ".jpg", i = 2;
       while (used.has(nm)) nm = base + "_" + (i++) + ".jpg"; used.add(nm);
@@ -695,8 +695,13 @@ function dayHours(list) {
   const hours = Math.max(0, (end.takenAt - start.takenAt) / 3.6e6);
   const day0 = keyMs(dayKey(start.takenAt)) - 12 * 3.6e6; // midnight Bangkok
   const ws = day0 + WORK_START * 6e4, we = day0 + WORK_END * 6e4;
-  const otMs = end.takenAt > start.takenAt ? Math.max(0, Math.min(end.takenAt, ws) - start.takenAt) + Math.max(0, end.takenAt - Math.max(start.takenAt, we)) : 0;
-  return { hours, otH: otMs / 3.6e6, start: start.takenAt, end: end.takenAt, complete: !!ins.length && !!endCands.length && end !== start, photos: rs.length, ot: rs.some(r => r.kind === "ot") };
+  const s0 = start.takenAt, e0 = end.takenAt;
+  const outMs = e0 > s0 ? Math.max(0, Math.min(e0, ws) - s0) + Math.max(0, e0 - Math.max(s0, we)) : 0; // before 08:00 + after 17:00
+  const inMs = Math.max(0, Math.min(e0, we) - Math.max(s0, ws));                                       // 08:00–17:00
+  // weekday: outside normal hours = OT ×1.5 · Sat/Sun (day off): 08:00–17:00 = OT ×1.5, outside = OT ×3
+  const weekend = [0, 6].includes(dow(dayKey(s0)));
+  const ot15 = (weekend ? inMs : outMs) / 3.6e6, ot3 = weekend ? outMs / 3.6e6 : 0;
+  return { hours, weekend, ot15, ot3, otH: ot15 + ot3, start: start.takenAt, end: end.takenAt, complete: !!ins.length && !!endCands.length && end !== start, photos: rs.length, ot: rs.some(r => r.kind === "ot") };
 }
 function weekData() {
   const days = [...Array(7)].map((_, i) => shiftDay(weekStart, i));
@@ -706,7 +711,8 @@ function weekData() {
   const add = (team, name) => {
     const d = days.map(k => by[name] && by[name][k] ? dayHours(by[name][k]) : null);
     const total = d.reduce((a, x) => a + (x ? x.hours : 0), 0);
-    rows.push({ team, name, d, total, ot: d.reduce((a, x) => a + (x ? x.otH : 0), 0), warn: d.some(x => x && !x.complete) });
+    const ot15 = d.reduce((a, x) => a + (x ? x.ot15 : 0), 0), ot3 = d.reduce((a, x) => a + (x ? x.ot3 : 0), 0);
+    rows.push({ team, name, d, total, ot15, ot3, ot: ot15 + ot3, warn: d.some(x => x && !x.complete) });
   };
   const known = new Set();
   teams.forEach(t => t.names.forEach(n => { known.add(n); add(t.team, n); }));
@@ -742,32 +748,35 @@ function renderOt() {
   S.append(tile(String(worked.length) + "/" + rows.length, "คนที่มีชั่วโมงทำงาน"),
     tile(fmtH(rows.reduce((a, r) => a + r.total, 0)), "ชั่วโมงรวม"),
     tile(String(otRows.length), "คนที่มี OT", otRows.length > 0),
-    tile(fmtH(rows.reduce((a, r) => a + r.ot, 0)), "ชั่วโมง OT รวม", otRows.length > 0));
+    tile(fmtH(rows.reduce((a, r) => a + r.ot15, 0)), "ชม. OT 1.5 แรง", otRows.length > 0),
+    tile(fmtH(rows.reduce((a, r) => a + r.ot3, 0)), "ชม. OT 3 แรง", rows.some(r => r.ot3 > 0)));
   const T = $("ot-table"); T.textContent = "";
   const thead = el("thead"), hr = el("tr");
   hr.appendChild(el("th", "ot-nm", "ชื่อ"));
-  days.forEach((k, i) => { const th = el("th", "", DOW[i] + " " + Number(k.slice(8))); hr.appendChild(th); });
-  hr.append(el("th", "", "รวม (ชม.)"), el("th", "", "OT (ชม.)"));
+  days.forEach((k, i) => { const th = el("th", i === 0 || i === 6 ? "we" : "", DOW[i] + " " + Number(k.slice(8))); hr.appendChild(th); });
+  hr.append(el("th", "", "รวม (ชม.)"), el("th", "", "OT 1.5 แรง"), el("th", "", "OT 3 แรง"));
   thead.appendChild(hr); T.appendChild(thead);
   const tb = el("tbody"); let lastTeam = null;
   rows.forEach(r => {
-    if (!team && r.team !== lastTeam) { const tr = el("tr", "team-row"); const td = el("td", "", r.team ? "ทีม " + r.team : "ไม่อยู่ในรายชื่อ"); td.colSpan = 10; tr.appendChild(td); tb.appendChild(tr); lastTeam = r.team; }
+    if (!team && r.team !== lastTeam) { const tr = el("tr", "team-row"); const td = el("td", "", r.team ? "ทีม " + r.team : "ไม่อยู่ในรายชื่อ"); td.colSpan = 11; tr.appendChild(td); tb.appendChild(tr); lastTeam = r.team; }
     const tr = el("tr"); tr.appendChild(el("td", "ot-nm", r.name));
     r.d.forEach((x, i) => {
-      const td = el("td", "hc");
+      const td = el("td", "hc" + (i === 0 || i === 6 ? " we" : ""));
       if (!x) td.appendChild(el("span", "ot-none", "–"));
       else {
         const b = el("button", x.complete ? "" : "warn");
         b.append(el("b", "", fmtH(x.hours) + (x.complete ? "" : "*")), el("small", "", hm(x.start) + "–" + hm(x.end)));
-        if (x.otH > 0) b.appendChild(el("em", "", "OT " + fmtH(x.otH)));
+        if (x.ot15 > 0) b.appendChild(el("em", "", "1.5× " + fmtH(x.ot15)));
+        if (x.ot3 > 0) b.appendChild(el("em", "x3", "3× " + fmtH(x.ot3)));
         b.type = "button"; b.title = "เข้างาน " + hm(x.start) + " · เลิกงาน " + hm(x.end) + " น. · " + x.photos + " รูป";
-        b.onclick = () => toast(r.name + " · " + fmtDate(keyMs(days[i])) + " · เข้างาน " + hm(x.start) + " เลิกงาน " + hm(x.end) + " น. · " + fmtH(x.hours) + " ชม." + (x.otH > 0 ? " · OT " + fmtH(x.otH) + " ชม." : "") + (x.complete ? "" : " (ไม่มีรูปเข้างานหรือเลิกงาน)"));
+        b.onclick = () => toast(r.name + " · " + fmtDate(keyMs(days[i])) + " · เข้างาน " + hm(x.start) + " เลิกงาน " + hm(x.end) + " น. · " + fmtH(x.hours) + " ชม." + (x.ot15 > 0 ? " · OT 1.5 แรง " + fmtH(x.ot15) + " ชม." : "") + (x.ot3 > 0 ? " · OT 3 แรง " + fmtH(x.ot3) + " ชม." : "") + (x.complete ? "" : " (ไม่มีรูปเข้างานหรือเลิกงาน)"));
         td.appendChild(b);
       }
       tr.appendChild(td);
     });
     tr.appendChild(el("td", "tot", fmtH(r.total)));
-    tr.appendChild(el("td", "ot" + (r.ot > 0 ? " has" : ""), r.ot > 0 ? fmtH(r.ot) : "–"));
+    tr.appendChild(el("td", "ot" + (r.ot15 > 0 ? " has" : ""), r.ot15 > 0 ? fmtH(r.ot15) : "–"));
+    tr.appendChild(el("td", "ot" + (r.ot3 > 0 ? " has x3" : ""), r.ot3 > 0 ? fmtH(r.ot3) : "–"));
     tb.appendChild(tr);
   });
   T.appendChild(tb);
@@ -776,9 +785,9 @@ function otCsv() {
   const { days, rows: all } = weekData(), team = $("ot-team").value;
   const rows = all.filter(r => !team || r.team === team);
   const q = v => '"' + String(v).replace(/"/g, '""') + '"';
-  const head = ["ทีม", "ชื่อ", ...days.flatMap((k, i) => [DOW[i] + " " + k + " เข้างาน", "เลิกงาน", "ชม.", "OT"]), "รวม (ชม.)", "OT (ชม.)", "หมายเหตุ"];
+  const head = ["ทีม", "ชื่อ", ...days.flatMap((k, i) => [DOW[i] + " " + k + " เข้างาน", "เลิกงาน", "ชม.", "OT 1.5", "OT 3"]), "รวม (ชม.)", "OT 1.5 แรง (ชม.)", "OT 3 แรง (ชม.)", "หมายเหตุ"];
   const lines = [head.map(q).join(",")];
-  rows.forEach(r => lines.push([r.team, r.name, ...r.d.flatMap(x => x ? [hm(x.start), hm(x.end), fmtH(x.hours), x.otH ? fmtH(x.otH) : ""] : ["", "", "", ""]), fmtH(r.total), fmtH(r.ot), r.warn ? "บางวันไม่มีรูปเข้างานหรือเลิกงาน" : ""].map(q).join(",")));
+  rows.forEach(r => lines.push([r.team, r.name, ...r.d.flatMap(x => x ? [hm(x.start), hm(x.end), fmtH(x.hours), x.ot15 ? fmtH(x.ot15) : "", x.ot3 ? fmtH(x.ot3) : ""] : ["", "", "", "", ""]), fmtH(r.total), fmtH(r.ot15), fmtH(r.ot3), r.warn ? "บางวันไม่มีรูปเข้างานหรือเลิกงาน" : ""].map(q).join(",")));
   const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "ชั่วโมง-OT_" + days[0] + "_ถึง_" + days[6] + (team ? "_" + team : "") + ".csv";
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
