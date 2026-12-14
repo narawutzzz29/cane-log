@@ -222,7 +222,7 @@ summary{cursor:pointer;font-weight:600}
 .weekbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .weekbar .btn{padding:9px 14px}
 .w-label{font-family:var(--f-display);font-weight:600;min-width:13em;text-align:center}
-.ot-sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.ot-sum{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .ot-sum .tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
 .ot-sum .tile b{display:block;font-family:var(--f-display);font-size:1.6rem;line-height:1.2;font-variant-numeric:tabular-nums;color:var(--accent)}
 .ot-sum .tile.hot b{color:#d9771f}
@@ -258,3 +258,6 @@ summary{cursor:pointer;font-weight:600}
 .thumbs .th.on canvas{border-color:#d9771f}
 .thumbs .th button{position:absolute;top:-6px;right:-6px;width:24px;height:24px;border-radius:50%;border:0;background:#1d2619;color:#fff;font-size:13px;line-height:24px;padding:0;cursor:pointer}
 .preview .row{flex-wrap:wrap}
+.ot-table th.we,.ot-table td.we{background:rgba(217,119,31,.07)}
+.ot-table td.hc button em.x3{color:#b3261e}
+.ot-table td.ot.has.x3{background:#b3261e}
