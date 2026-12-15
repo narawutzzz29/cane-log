@@ -21,8 +21,12 @@ async function apiGet(params) {
 }
 async function apiPost(body) {
   // text/plain avoids a CORS preflight, which Apps Script cannot answer
-  const r = await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body), redirect: "follow" });
-  const j = await r.json(); if (!j.ok) throw Object.assign(new Error(j.error || "error"), { code: j.error }); return j;
+  // give up after 90 s so one stuck upload (weak signal) doesn't hold the rest; the queue retries it
+  const ac = window.AbortController ? new AbortController() : null, t = ac && setTimeout(() => ac.abort(), 90000);
+  try {
+    const r = await fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify(body), redirect: "follow", signal: ac ? ac.signal : undefined });
+    const j = await r.json(); if (!j.ok) throw Object.assign(new Error(j.error || "error"), { code: j.error }); return j;
+  } finally { if (t) clearTimeout(t); }
 }
 
 /* ---------- routing ---------- */
@@ -206,22 +210,37 @@ const idb = (() => {
   const tx = async (mode, fn) => { const d = await open(); return new Promise((res, rej) => { const t = d.transaction("q", mode), s = t.objectStore("q"), out = fn(s); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); }); };
   return { put: v => tx("readwrite", s => s.put(v)), del: id => tx("readwrite", s => s.delete(id)), all: () => tx("readonly", s => s.getAll()) };
 })();
-async function refreshQueue() {
+async function refreshQueue(progress) {
   let n = 0; try { n = (await idb.all()).length; } catch (e) {}
-  $("queue").hidden = !n; $("queue-txt").textContent = "มี " + n + " รูปที่ยังไม่ได้ส่ง (ไม่มีสัญญาณตอนบันทึก)";
+  $("queue").hidden = !n;
+  $("queue-txt").textContent = progress ? "กำลังส่งรูป… เหลือ " + progress + " รูป อย่าเพิ่งปิดแอป" : "มี " + n + " รูปที่ยังส่งไม่ถึงระบบ (เก็บไว้ในเครื่องแล้ว)";
+  $("queue-send").hidden = !!progress;
+  return n;
 }
-let flushing = false;
+let flushing = false, flushAgain = false;
 async function flushQueue(manual) {
-  if (flushing || !API) return; flushing = true; let sent = 0, failed = 0;
+  if (!API) return;
+  if (flushing) { flushAgain = true; return; }
+  flushing = true; let sent = 0, failed = 0;
   try {
-    const items = await idb.all();
-    for (const it of items) { try { await apiPost(it); await idb.del(it.id); sent++; } catch (e) { failed++; if (!navigator.onLine) break; } }
+    do {
+      flushAgain = false;
+      const items = (await idb.all()).sort((a, b) => a.takenAt - b.takenAt);
+      for (let i = 0; i < items.length; i++) {
+        await refreshQueue(items.length - i);
+        try { await apiPost(items[i]); await idb.del(items[i].id); sent++; } catch (e) { failed++; if (!navigator.onLine) break; }
+      }
+    } while (flushAgain && !failed);
   } catch (e) {}
-  flushing = false; await refreshQueue();
-  if (sent) toast("ส่งรูปที่ค้างไว้แล้ว " + sent + " รูป"); else if (manual && failed) toast("ยังส่งไม่ได้ ลองใหม่เมื่อมีสัญญาณ");
+  flushing = false; const left = await refreshQueue();
+  if (left) toast((sent ? "ส่งแล้ว " + sent + " รูป " : "") + "ยังค้าง " + left + " รูป จะส่งให้เองเมื่อสัญญาณดีขึ้น");
+  else if (sent) toast("ส่งครบแล้ว " + sent + " รูป ✓");
+  else if (manual && failed) toast("ยังส่งไม่ได้ ลองใหม่เมื่อมีสัญญาณ");
 }
 $("queue-send").onclick = () => flushQueue(true);
 addEventListener("online", () => flushQueue(false));
+document.addEventListener("visibilitychange", () => { if (!document.hidden) flushQueue(false); });
+setInterval(() => { if (!$("queue").hidden && navigator.onLine) flushQueue(false); }, 60000);
 
 /* ---------- keep a copy of the stamped photo on the phone ---------- */
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
@@ -260,7 +279,9 @@ $("save").onclick = async () => {
   const btn = $("save"); btn.disabled = true; btn.textContent = "กำลังบันทึก…";
   if (navigator.onLine) await Promise.all(list.filter(s => s.loc && !s.place).map(s =>
     Promise.race([lookupPlace(s.loc), new Promise(r => setTimeout(() => r(""), 4000))]).then(n => { if (n) s.place = n; })));
-  let sent = 0, queued = 0, failed = 0, last = 0;
+  // every photo goes into the phone's queue first, so none is lost if the app is closed
+  // or the signal drops half way; the queue then sends them one by one (the sheet ignores repeats)
+  let stored = 0, direct = 0, failed = 0, last = 0;
   for (const s of list) {
     renderShot(s, off);
     const rec = {
@@ -269,17 +290,20 @@ $("save").onclick = async () => {
       place: s.place || "", lat: s.loc ? s.loc.lat : null, lng: s.loc ? s.loc.lng : null, acc: s.loc ? s.loc.acc : null,
       image: off.toDataURL("image/jpeg", .82)
     };
-    btn.textContent = "กำลังบันทึก " + (sent + queued + failed + 1) + "/" + list.length + "…";
-    try { await apiPost(rec); sent++; last = rec.takenAt; }
-    catch (e) { try { await idb.put(rec); queued++; last = rec.takenAt; } catch (e2) { failed++; } }
+    try { await idb.put(rec); stored++; last = rec.takenAt; }
+    catch (e) {
+      // no storage on this phone (private mode): send straight away
+      btn.textContent = "กำลังบันทึก " + (stored + direct + failed + 1) + "/" + list.length + "…";
+      try { await apiPost(rec); direct++; last = rec.takenAt; } catch (e2) { failed++; }
+    }
   }
   btn.disabled = false;
   if (failed) { toast("บันทึกไม่สำเร็จ " + failed + " รูป ลองอีกครั้ง"); renderThumbs(); return; }
   ls("cane.lastday." + w, dayKey(last)); ls("cane.lastkind." + w, k); kind = k === "in" ? "out" : "in"; renderKinds();
   shots = []; shot = null; $("preview").hidden = true; $("cap-note").hidden = true; renderThumbs();
   scrollTo({ top: 0, behavior: "smooth" });
-  if (queued) { toast("ไม่มีสัญญาณ เก็บ " + queued + " รูปไว้ในเครื่องแล้ว จะส่งให้เองเมื่อมีสัญญาณ"); await refreshQueue(); }
-  else toast("บันทึกแล้ว " + sent + " รูป");
+  if (stored) { toast("เก็บ " + list.length + " รูปแล้ว กำลังส่ง…"); flushQueue(false); }
+  else toast("บันทึกแล้ว " + direct + " รูป");
 };
 
 /* ---------- dashboard ---------- */
