@@ -363,7 +363,7 @@ function drawMarkers(fit) {
     g.forEach(r => {
       const row = el("div", "pop-row");
       const src = driveImg(r.photoId, 300);
-      if (src) { const im = el("img"); im.src = src; im.referrerPolicy = "no-referrer"; im.alt = ""; im.loading = "lazy"; im.onclick = () => { const big = driveImg(r.photoId, 1600); if (big) { $("viewer-img").src = big; $("viewer").hidden = false; } }; row.appendChild(im); }
+      if (src) { const im = el("img"); im.src = src; im.referrerPolicy = "no-referrer"; im.alt = ""; im.loading = "lazy"; im.onclick = () => openViewer(r); row.appendChild(im); }
       const tx = el("div");
       tx.append(el("b", "", r.worker || "ไม่ระบุชื่อ"), el("span", "", fmtTime(r.takenAt).slice(0, 5) + " น." + (r.task ? " · " + r.task : "")));
       if (r.place) tx.appendChild(el("span", "", r.place));
@@ -582,14 +582,9 @@ async function pairDays(files, name) {
 }
 const b64Blob = (b64, mime) => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return new Blob([u], { type: mime || "image/jpeg" }); };
 let dlBusy = false;
-async function downloadPhotos(name, endKey, days, status, btns) {
-  if (dlBusy) return;
-  const rs = personRecs(name, endKey, days);
-  if (!rs.length) { status.textContent = "ไม่มีรูปในช่วงนี้"; return; }
-  dlBusy = true; btns.forEach(b => b.disabled = true);
-  const used = new Set(); let files = [];
-  let done = 0, failed = 0, oldScript = false;
-  status.textContent = "กำลังเตรียมรูป 0/" + rs.length + "…";
+// fetch photo files from Apps Script, 4 at a time
+async function fetchPhotos(rs, progress) {
+  const used = new Set(), files = []; let done = 0, failed = 0, oldScript = false;
   const queue = rs.slice();
   const worker = async () => {
     while (queue.length && !oldScript) {
@@ -599,14 +594,63 @@ async function downloadPhotos(name, endKey, days, status, btns) {
         if (!j.data) { oldScript = true; break; }
         files.push({ name: photoFileName(r, used), blob: b64Blob(j.data, j.mime), t: r.takenAt, r });
       } catch (e) { failed++; }
-      done++; status.textContent = "กำลังเตรียมรูป " + done + "/" + rs.length + "…";
+      done++; progress(done, rs.length);
     }
   };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  files.sort((a, b) => a.t - b.t);
+  return { files, failed, oldScript };
+}
+
+/* ---------- pick photos to download ---------- */
+const picked = new Map();
+function syncPicks() {
+  document.querySelectorAll(".card[data-id]").forEach(c => { const on = picked.has(c.dataset.id); c.classList.toggle("picked", on); const b = c.querySelector(".pick"); if (b) { b.setAttribute("aria-pressed", on); b.textContent = on ? "✓" : ""; } });
+  $("pick-bar").hidden = !picked.size;
+  $("pick-n").textContent = "เลือกแล้ว " + picked.size + " รูป";
+  if (viewerRec) $("viewer-pick").textContent = picked.has(viewerRec.id) ? "✓ เลือกแล้ว" : "เลือกรูปนี้";
+}
+function togglePick(r) { if (picked.has(r.id)) picked.delete(r.id); else picked.set(r.id, r); syncPicks(); }
+async function downloadPicked(rs, status) {
+  if (dlBusy || !rs.length) return;
+  dlBusy = true; $("pick-go").disabled = true;
   try {
-    await Promise.all([worker(), worker(), worker(), worker()]);
+    status("กำลังเตรียมรูป 0/" + rs.length + "…");
+    const { files, failed, oldScript } = await fetchPhotos(rs, (d, n) => status("กำลังเตรียมรูป " + d + "/" + n + "…"));
+    if (oldScript) { status("ยังดาวน์โหลดไม่ได้: ต้องอัปเดต Apps Script ก่อน"); return; }
+    if (!files.length) { status("ดาวน์โหลดไม่สำเร็จ ลองใหม่อีกครั้ง"); return; }
+    if (files.length === 1) saveBlob(files[0].blob, files[0].name);
+    else {
+      const JSZip = await loadJSZip(), zip = new JSZip();
+      files.forEach(f => zip.file(f.name, f.blob));
+      status("กำลังรวมไฟล์ zip…");
+      saveBlob(await zip.generateAsync({ type: "blob" }), "รูปที่เลือก_" + files.length + "รูป_" + todayKey() + ".zip");
+    }
+    status("ดาวน์โหลดแล้ว " + files.length + " รูป" + (failed ? " (โหลดไม่ได้ " + failed + " รูป)" : ""));
+    return true;
+  } catch (e) { status("ดาวน์โหลดไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองใหม่"); }
+  finally { dlBusy = false; $("pick-go").disabled = false; }
+}
+$("pick-go").onclick = async () => { if (await downloadPicked([...picked.values()], t => $("pick-n").textContent = t)) setTimeout(() => { picked.clear(); syncPicks(); }, 1500); };
+$("pick-clear").onclick = () => { picked.clear(); syncPicks(); };
+let viewerRec = null;
+function openViewer(r) {
+  const big = driveImg(r.photoId, 1600); if (!big) return;
+  viewerRec = r; $("viewer-img").src = big; $("viewer").hidden = false; $("viewer-dl").textContent = "⬇ ดาวน์โหลดรูปนี้"; syncPicks();
+}
+$("viewer-dl").onclick = e => { e.stopPropagation(); if (viewerRec) downloadPicked([viewerRec], t => $("viewer-dl").textContent = t); };
+$("viewer-pick").onclick = e => { e.stopPropagation(); if (viewerRec) togglePick(viewerRec); };
+async function downloadPhotos(name, endKey, days, status, btns) {
+  if (dlBusy) return;
+  const rs = personRecs(name, endKey, days);
+  if (!rs.length) { status.textContent = "ไม่มีรูปในช่วงนี้"; return; }
+  dlBusy = true; btns.forEach(b => b.disabled = true);
+  status.textContent = "กำลังเตรียมรูป 0/" + rs.length + "…";
+  try {
+    const got = await fetchPhotos(rs, (d, n) => status.textContent = "กำลังเตรียมรูป " + d + "/" + n + "…");
+    let files = got.files; const { failed, oldScript } = got;
     if (oldScript) { status.textContent = "ยังดาวน์โหลดไม่ได้: ต้องอัปเดต Apps Script เป็นเวอร์ชันใหม่ก่อน (Deploy > Manage deployments > New version)"; return; }
     if (!files.length) { status.textContent = "ดาวน์โหลดไม่สำเร็จ ลองใหม่อีกครั้ง"; return; }
-    files.sort((a, b) => a.t - b.t);
     status.textContent = "กำลังรวมรูปเข้างาน–เลิกงาน…";
     const raw = files.length; files = await pairDays(files, name);
     const pairs = files.filter(f => f.paired).length;
@@ -641,11 +685,12 @@ function downloadBar(name, endKey) {
 }
 const driveImg = (id, w) => /^[\w-]{10,}$/.test(id || "") ? "https://drive.google.com/thumbnail?id=" + id + "&sz=w" + w : "";
 function card(r) {
-  const c = el("article", "card");
+  const c = el("article", "card" + (picked.has(r.id) ? " picked" : "")); c.dataset.id = r.id;
   const ph = el("div", "ph"); const im = el("img"); im.alt = "รูปงานของ " + (r.worker || ""); im.loading = "lazy"; im.referrerPolicy = "no-referrer";
   const s = driveImg(r.photoId, 800); if (s) im.src = s; else im.hidden = true; im.onerror = () => { im.hidden = true; };
-  im.onclick = () => { const big = driveImg(r.photoId, 1600); if (big) { $("viewer-img").src = big; $("viewer").hidden = false; } };
-  ph.append(im, el("span", "tm", fmtTime(r.takenAt).slice(0, 5) + " น."));
+  im.onclick = () => openViewer(r);
+  const pk = el("button", "pick", picked.has(r.id) ? "✓" : ""); pk.type = "button"; pk.setAttribute("aria-pressed", picked.has(r.id)); pk.setAttribute("aria-label", "เลือกรูปนี้เพื่อดาวน์โหลด"); pk.onclick = e => { e.stopPropagation(); togglePick(r); };
+  ph.append(im, el("span", "tm", fmtTime(r.takenAt).slice(0, 5) + " น."), pk);
   if (recTeam(r)) ph.appendChild(el("span", "tmb", recTeam(r)));
   const cb = el("div", "cb");
   cb.appendChild(el("div", "who", r.worker || "ไม่ระบุชื่อ"));
@@ -669,7 +714,7 @@ $("d-today").onclick = () => { $("f-date").value = todayKey(); renderOffice(); }
 $("f-clear").onclick = () => { selTeam = ""; selPerson = ""; renderOffice(); };
 $("f-who").onchange = () => { selPerson = $("f-who").value; if (selPerson) selTeam = teamOf[selPerson] || selTeam; renderOffice(); };
 $("f-reload").onclick = loadRecords;
-$("viewer-x").onclick = $("viewer").onclick = e => { if (e.target.id !== "viewer-img") $("viewer").hidden = true; };
+$("viewer-x").onclick = $("viewer").onclick = e => { if (e.target.id !== "viewer-img") { $("viewer").hidden = true; viewerRec = null; } };
 
 /* ---------- hours & OT ---------- */
 // OT = time before the normal start plus time after the normal end, every day
